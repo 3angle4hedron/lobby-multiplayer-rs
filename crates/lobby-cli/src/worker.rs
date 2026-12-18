@@ -40,6 +40,7 @@ TASK #@@TID@@ — @@TITLE@@
 
 @@SPEC@@
 
+@@RULES@@
 Files you may change (touch nothing else): @@TOUCHES@@
 Acceptance check (must exit 0): @@ACCEPT@@
 @@PREVIOUS@@
@@ -399,10 +400,21 @@ impl Worker {
         );
         let touches_list: Vec<String> =
             serde_json::from_value(task["touches"].clone()).unwrap_or_else(|_| vec!["*".into()]);
+        let rules_block = {
+            let (_, rv) = client::req(&self.base, "GET", "/api/rules", None, None, 10);
+            let rules = rv.as_ref().and_then(|v| v.get("rules"));
+            let block = lobby_core::scope::rules_prompt_block(rules);
+            if block.trim().is_empty() {
+                "(no build rules published on this board)\n".to_string()
+            } else {
+                block
+            }
+        };
         let prompt = PROMPT
             .replace("@@TID@@", &tid.to_string())
             .replace("@@TITLE@@", &title)
             .replace("@@SPEC@@", task["spec"].as_str().unwrap_or(""))
+            .replace("@@RULES@@", &rules_block)
             .replace("@@TOUCHES@@", &touches_list.join(", "))
             .replace("@@ACCEPT@@", if accept.is_empty() { "(none)" } else { &accept })
             .replace("@@PREVIOUS@@", &previous)

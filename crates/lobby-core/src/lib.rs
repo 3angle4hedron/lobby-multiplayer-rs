@@ -8,6 +8,7 @@ pub mod app;
 pub mod config;
 pub mod proc;
 pub mod profile;
+pub mod scope;
 pub mod store;
 pub mod tasks;
 

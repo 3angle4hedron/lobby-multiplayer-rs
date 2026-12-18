@@ -802,3 +802,134 @@ fn write_profile_stub(dir: &std::path::Path, name: &str, body: &str) -> String {
     }
     path.to_string_lossy().to_string()
 }
+
+fn put_json(url: &str, token: &str, body: &Json) -> (u16, Json) {
+    let ag = ureq::AgentBuilder::new().build();
+    let res = ag.request("PUT", url).set("X-Lobby-Token", token).send_json(body.clone());
+    match res {
+        Ok(r) => {
+            let s = r.status();
+            (s, r.into_json().unwrap_or(Json::Null))
+        }
+        Err(ureq::Error::Status(code, r)) => (code, r.into_json().unwrap_or(Json::Null)),
+        Err(e) => (0, json!({"error": e.to_string()})),
+    }
+}
+
+#[test]
+fn scope_gate_blocks_unrelated_tasks_and_explain_reopens() {
+    let t = TempDir::new("scope");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30"]);
+    let token = join(&lobby.base, "zoe");
+    let host = lobby.host_token();
+
+    // Host publishes the brief; the board compiles it into BUILD RULES.
+    let (st, r) = put_json(
+        &format!("{}/api/rules", lobby.base),
+        &host,
+        &json!({
+            "goal": "Build a lobby scope gate",
+            "deliverables": ["PUT /api/rules on the board", "claims gated by the rules"],
+            "constraints": ["No telemetry or analytics"]
+        }),
+    );
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["rules"]["source"], "brief");
+    assert!(r["rules"]["in_scope"].as_array().unwrap().len() >= 2);
+    assert!(r["rules"]["out_of_scope"].as_array().unwrap().iter().any(|x| x.as_str().unwrap_or("").contains("No telemetry")));
+
+    // GET /api/rules is public and returns the stored rules.
+    let (st, rv) = get_json(&format!("{}/api/rules", lobby.base));
+    assert_eq!(st, 200);
+    assert_eq!(rv["rules"]["goal"], "Build a lobby scope gate");
+
+    // A member cannot replace the rules.
+    let (st, _) = put_json(&format!("{}/api/rules", lobby.base), &token, &json!({"in_scope": ["x"]}));
+    assert_eq!(st, 403);
+
+    // In-scope task is accepted and claimable.
+    let (st, j) = add_task(
+        &lobby.base,
+        &token,
+        json!({"title": "Add PUT /api/rules route", "spec": "implement PUT /api/rules on the board", "touches": ["rules.txt"], "accept": "true"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["scope_verdict"], "in_scope");
+    assert_eq!(j["state"], "open");
+    let good_id = j["id"].as_i64().unwrap();
+
+    // Unrelated work is rejected, blocked and asks for an explanation.
+    let (st, j) = add_task(
+        &lobby.base,
+        &token,
+        json!({"title": "Add a cryptocurrency price ticker", "spec": "show live coin prices", "touches": ["ticker.txt"], "accept": "true"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["scope_verdict"], "needs_explanation");
+    assert_eq!(j["state"], "blocked");
+    assert!(j["reason"].as_str().unwrap_or("").contains("explain"));
+    let bad_id = j["id"].as_i64().unwrap();
+
+    // Claims only hand out in-scope work.
+    let (st, claimed) = get_auth_json(&format!("{}/api/claim?bot=zoe-1", lobby.base), &token);
+    assert_eq!(st, 200, "{claimed}");
+    assert_eq!(claimed["id"], good_id);
+    let (st, _) = get_auth_json(&format!("{}/api/claim?bot=zoe-2", lobby.base), &token);
+    assert_eq!(st, 204, "blocked task must not be claimable");
+
+    // A vague explanation is recorded and rejected again; the task stays blocked.
+    let (st, j) = post_json(
+        &format!("{}/api/explain", lobby.base),
+        Some(&token),
+        &json!({"task": bad_id, "rationale": "it relates, trust me"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["verdict"], "out_of_scope");
+    assert_eq!(j["accepted"], false);
+    assert_eq!(j["recorded"], true);
+    assert_eq!(j["state"], "blocked");
+
+    // An explanation that ties the task to the rules is accepted (recorded) and reopens it.
+    let (st, j) = post_json(
+        &format!("{}/api/explain", lobby.base),
+        Some(&token),
+        &json!({"task": bad_id, "rationale": "It is needed to exercise the claims gated by the rules deliverable"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["verdict"], "in_scope");
+    assert_eq!(j["accepted"], true);
+    assert_eq!(j["recorded"], true);
+    assert_eq!(j["state"], "open");
+
+    let (st, claimed2) = get_auth_json(&format!("{}/api/claim?bot=zoe-2", lobby.base), &token);
+    assert_eq!(st, 200, "{claimed2}");
+    assert_eq!(claimed2["id"], bad_id);
+
+    // The explanation is in the snapshot's scope log.
+    let (_, state) = get_json(&format!("{}/api/state", lobby.base));
+    assert!(state["scope_log"].as_array().map(|a| !a.is_empty()).unwrap_or(false), "{state}");
+}
+
+#[test]
+fn join_accepts_invite_link_and_prints_worker_command() {
+    let t = TempDir::new("invite");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30"]);
+    let host = lobby.host_token();
+    let (st, inv) = post_json(&format!("{}/api/invite", lobby.base), Some(&host), &json!({"note": "test"}));
+    assert_eq!(st, 200, "{inv}");
+    let code = inv["code"].as_str().unwrap();
+    let link = format!("{}/i/{code}", lobby.base);
+    let out = cli_ok(&t.path, &["join", &link, "--name", "ann"]);
+    assert!(out.contains("joined"), "{out}");
+    assert!(out.contains("work --lobby"), "{out}");
+    assert!(out.contains(&lobby.base), "{out}");
+    assert!(out.contains("--bot ann-1"), "{out}");
+
+    // Hub-style invite link carrying URL + token also prints a worker command.
+    let _token = join(&lobby.base, "bob");
+    let out2 = cli_ok(&t.path, &["join", &format!("{}/?token={}", lobby.base, host), "--name", "bob"]);
+    assert!(out2.contains("work --lobby"), "{out2}");
+    assert!(out2.contains(&host), "{out2}");
+}

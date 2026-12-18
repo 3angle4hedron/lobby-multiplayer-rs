@@ -16,6 +16,10 @@ merges its work into main only if the task's accept command exits 0.
 
 GOAL: @@GOAL@@
 
+BUILD RULES (the host's brief compiled into explicit rules; every task spec must name the
+in_scope rule it implements; unrelated work is rejected by the scope gate):
+@@RULES@@
+
 REPO FILES (git ls-files):
 @@FILES@@
 
@@ -43,6 +47,10 @@ Rules:
 const BRAIN_PROMPT: &str = r#"You are the master brain of a shared build lobby: one goal, many people, each with their own coding bot. Bots claim tasks, edit only the files listed in a task's touches, and the lobby merges a task only when its accept command exits 0.
 
 GOAL: @@GOAL@@
+
+BUILD RULES (scope gate — every task spec must name the in_scope rule it implements; unrelated
+work is rejected; only propose tasks that serve the rules):
+@@RULES@@
 
 HOST BRIEF (text, links and image notes the host added — any form goes):
 @@BRIEF@@
@@ -252,10 +260,13 @@ pub fn run_planner_as(app: &App, goal: &str, profile_override: &str) -> (Option<
         .map(|n| format!("{}: {}", n["author"].as_str().unwrap_or(""), n["text"].as_str().unwrap_or("")))
         .collect();
 
+    let rules = app.rules();
+    let rules_block = lobby_core::scope::rules_prompt_block(rules.as_ref());
     let prompt = fill(
         PLAN_PROMPT,
         &[
             ("@@GOAL@@", if goal.is_empty() { "(no goal set)" } else { goal }),
+            ("@@RULES@@", &if rules_block.is_empty() { "(no build rules published yet — work from the goal only)".to_string() } else { rules_block }),
             ("@@FILES@@", &if files.is_empty() { "(empty repo)".to_string() } else { files.join("\n") }),
             ("@@EXISTING@@", &if existing.is_empty() { "(none)".to_string() } else { existing.join("\n") }),
             ("@@CHAT@@", &if chat.is_empty() { "(quiet)".to_string() } else { chat.join("\n") }),
@@ -366,7 +377,15 @@ pub fn apply_plan(app: &App, items: &[Json]) -> Json {
         match tid {
             None => errors.push(format!("{key} ({title_dbg}): {err}")),
             Some(tid) => {
-                keymap.insert(key, tid);
+                keymap.insert(key.clone(), tid);
+                if let Some(scope) = app.gate_task(tid, &format!("{title} {spec}"), None) {
+                    if scope["verdict"].as_str() != Some("in_scope") {
+                        errors.push(format!(
+                            "{key} ({title_dbg}): created as blocked by the scope gate — {}",
+                            scope["reason"].as_str().unwrap_or("")
+                        ));
+                    }
+                }
                 let stored = app
                     .store
                     .lock()
@@ -529,10 +548,13 @@ pub fn run_brain_as(app: &App, force: bool, profile_override: &str) -> (Option<J
     if inp.ideas.is_empty() && inp.merged.is_empty() && !force && !auto {
         return (Some(json!({"skipped": true})), String::new());
     }
+    let rules = app.rules();
+    let rules_block = lobby_core::scope::rules_prompt_block(rules.as_ref());
     let prompt = fill(
         BRAIN_PROMPT,
         &[
             ("@@GOAL@@", if inp.goal.is_empty() { "(no goal set)" } else { &inp.goal }),
+            ("@@RULES@@", &if rules_block.is_empty() { "(no build rules published yet — work from the goal only)".to_string() } else { rules_block }),
             ("@@BRIEF@@", &inp.brief),
             ("@@FILES@@", &if inp.files.is_empty() { "(empty repo)".to_string() } else { inp.files.join("\n") }),
             ("@@BOARD@@", &if inp.board.is_empty() { "(no tasks yet)".to_string() } else { inp.board.join("\n") }),
@@ -691,6 +713,14 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
             match tid {
                 None => res["errors"].as_array_mut().unwrap().push(json!(format!("{title}: {terr}"))),
                 Some(tid) => {
+                    if let Some(scope) = app.gate_task(tid, &format!("{title} {}", t.get("spec").and_then(|v| v.as_str()).unwrap_or("")), None) {
+                        if scope["verdict"].as_str() != Some("in_scope") {
+                            res["errors"].as_array_mut().unwrap().push(json!(format!(
+                                "{title}: scope gate blocked the task — {}",
+                                scope["reason"].as_str().unwrap_or("")
+                            )));
+                        }
+                    }
                     existing.insert(title.clone());
                     res["tasks"].as_array_mut().unwrap().push(json!({"id": tid, "title": title}));
                 }
@@ -733,6 +763,24 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
                         deps_from(task.get("deps").unwrap_or(&Json::Null)),
                         0,
                     );
+                    if let Some(tid) = id {
+                        if let Some(scope) = app.gate_task(
+                            tid,
+                            &format!(
+                                "{} {}",
+                                task.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                                task.get("spec").and_then(|v| v.as_str()).unwrap_or("")
+                            ),
+                            None,
+                        ) {
+                            if scope["verdict"].as_str() != Some("in_scope") {
+                                res["errors"].as_array_mut().unwrap().push(json!(format!(
+                                    "idea #{iid}: task blocked by the scope gate — {}",
+                                    scope["reason"].as_str().unwrap_or("")
+                                )));
+                            }
+                        }
+                    }
                     tid = id;
                     terr = e;
                 }

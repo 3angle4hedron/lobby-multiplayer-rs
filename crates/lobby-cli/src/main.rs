@@ -201,9 +201,13 @@ struct UpArgs {
 
 #[derive(Args)]
 struct JoinArgs {
-    #[arg(long)]
+    /// invite link (hub URL + token, or /i/CODE) — prints the worker command
+    #[arg(value_name = "INVITE")]
+    invite: Option<String>,
+    /// lobby base URL (alternative to the invite link)
+    #[arg(long, default_value = "")]
     lobby: String,
-    #[arg(long)]
+    #[arg(long, default_value = "")]
     name: String,
 }
 
@@ -650,21 +654,167 @@ fn shellexpand(p: &str) -> String {
 }
 
 fn cmd_join(a: &JoinArgs) -> i32 {
-    let (st, r) = client::req(&a.lobby, "POST", "/api/join", None, Some(&json!({"name": a.name})), 30);
-    if st != 200 {
-        eprintln!("join failed: {}", client::err_text(&r));
+    let raw = a.invite.as_deref().unwrap_or("").trim();
+    let parsed = parse_invite(raw);
+    let base = if !a.lobby.trim().is_empty() {
+        a.lobby.trim().trim_end_matches('/').to_string()
+    } else {
+        parsed.base.clone()
+    };
+    if base.is_empty() {
+        eprintln!("join failed: pass an invite link or --lobby URL (e.g. lobby join https://host/?token=... or http://host:8787/i/CODE)");
         return 1;
     }
-    let r = r.unwrap_or(Json::Null);
-    let token = r["token"].as_str().unwrap_or("").to_string();
-    let base = a.lobby.trim_end_matches('/').to_string();
-    println!("joined as {}. token: {token}", a.name);
+    let name = if a.name.trim().is_empty() { "guest".to_string() } else { a.name.trim().to_string() };
+
+    let (token, lobby_info) = if let Some(code) = parsed.code.as_deref() {
+        let (st, r) = client::req(
+            &base,
+            "POST",
+            "/api/invite/redeem",
+            None,
+            Some(&json!({"code": code, "name": name, "token": parsed.token})),
+            30,
+        );
+        if st != 200 {
+            eprintln!("join failed: {}", client::err_text(&r));
+            return 1;
+        }
+        let r = r.unwrap_or(Json::Null);
+        (r["token"].as_str().unwrap_or("").to_string(), r["lobby"].clone())
+    } else if let Some(tok) = parsed.token.as_deref().filter(|t| !t.is_empty()) {
+        // Invite links carry the URL and the token; use the token as-is.
+        let (st, s) = client::req(&base, "GET", "/api/state", Some(tok), None, 15);
+        let lob = if st == 200 { s.unwrap_or(Json::Null)["lobby"].clone() } else { Json::Null };
+        (tok.to_string(), lob)
+    } else {
+        let (st, r) = client::req(&base, "POST", "/api/join", None, Some(&json!({"name": name})), 30);
+        if st != 200 {
+            eprintln!("join failed: {}", client::err_text(&r));
+            return 1;
+        }
+        let r = r.unwrap_or(Json::Null);
+        (r["token"].as_str().unwrap_or("").to_string(), r["lobby"].clone())
+    };
+    if token.is_empty() {
+        eprintln!("join failed: the lobby returned no token");
+        return 1;
+    }
+    let goal = lobby_info["goal"].as_str().unwrap_or("");
+    println!(
+        "joined {}{}. token: {token}",
+        if goal.is_empty() { String::new() } else { format!(" the build '{goal}'") },
+        ""
+    );
     println!(
         "curl -fsSL {base}/lobby -o lobby && chmod +x lobby && ./lobby work --lobby {base} --token={token} --bot {}-1",
-        slugify(&a.name)
+        slugify(&name)
     );
     println!("# or keep the page open: {base}/");
     0
+}
+
+/// Parse an invite link: `https://host/?token=T` (hub invite), `http://host:8787/i/CODE`
+/// (board invite), `lobby://join?url=...&token=...`, or a bare base URL. Returns the base URL,
+/// an optional token and an optional invite code.
+fn parse_invite(raw: &str) -> ParsedInvite {
+    let t = raw.trim();
+    if t.is_empty() {
+        return ParsedInvite::default();
+    }
+    // lobby://join?url=...&token=... wrapper
+    if let Some(rest) = t.strip_prefix("lobby://") {
+        let (_, q) = rest.split_once('?').unwrap_or(("", rest));
+        let q = q.split('#').next().unwrap_or(q);
+        let mut p = ParsedInvite::default();
+        for pair in q.split('&') {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            let v = pct_decode(v);
+            match k {
+                "url" | "hub" | "lobby" => p.base = v.trim_end_matches('/').to_string(),
+                "token" => p.token = Some(v),
+                "invite" | "code" => p.code = Some(v),
+                _ => {}
+            }
+        }
+        if p.base.is_empty() {
+            // lobby://host:port/i/CODE?token=...
+            let path_rest = rest.split(['?', '#']).next().unwrap_or("");
+            let (host, path) = path_rest.split_once('/').unwrap_or((path_rest, ""));
+            p.base = format!("http://{host}");
+            if let Some(code) = path.strip_prefix("i/") {
+                p.code = Some(code.trim_matches('/').to_string());
+            }
+        }
+        return p;
+    }
+    // Bare invite code (no scheme): use with --lobby.
+    if !t.contains("://") && !t.contains('/') {
+        if t.len() >= 4 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return ParsedInvite { code: Some(t.to_string()), ..Default::default() };
+        }
+        return ParsedInvite::default();
+    }
+    if !t.contains("://") {
+        // Treat like a URL with implicit http://.
+        return parse_invite(&format!("http://{t}"));
+    }
+    let (scheme, rest) = t.split_once("://").unwrap();
+    let (authority, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    let mut p = ParsedInvite { base: format!("{scheme}://{authority}"), ..Default::default() };
+    let (path, query_frag) = tail.split_once('?').unwrap_or((tail, ""));
+    if path.starts_with("i/") {
+        p.code = Some(path[2..].trim_matches('/').to_string());
+    }
+    let mut q = query_frag;
+    let frag = q.split_once('#').map(|(a, b)| (a, b));
+    if let Some((a, b)) = frag {
+        q = a;
+        for pair in b.split('&') {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            match k {
+                "token" => p.token = Some(pct_decode(v)),
+                "invite" | "code" => p.code = Some(pct_decode(v)),
+                _ => {}
+            }
+        }
+    }
+    for pair in q.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let v = pct_decode(v);
+        match k {
+            "token" => p.token = Some(v),
+            "invite" | "code" => p.code = Some(v),
+            "url" | "hub" | "lobby" if v.starts_with("http") => p.base = v.trim_end_matches('/').to_string(),
+            _ => {}
+        }
+    }
+    p
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct ParsedInvite {
+    base: String,
+    token: Option<String>,
+    code: Option<String>,
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn cmd_task(a: &TaskArgs) -> i32 {
@@ -989,6 +1139,41 @@ fn cmd_work(a: WorkCliArgs) -> i32 {
         local_check: !a.no_local_check,
     };
     worker::cmd_work(&args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invite_links_parse_url_token_and_code() {
+        let p = parse_invite("https://box.ts.net/?token=abc123");
+        assert_eq!(p.base, "https://box.ts.net");
+        assert_eq!(p.token.as_deref(), Some("abc123"));
+        assert_eq!(p.code, None);
+
+        let p = parse_invite("https://box.ts.net/x?token=t%2B1#ignored");
+        assert_eq!(p.base, "https://box.ts.net");
+        assert_eq!(p.token.as_deref(), Some("t+1"));
+
+        let p = parse_invite("http://192.168.1.5:8787/i/ABC234");
+        assert_eq!(p.base, "http://192.168.1.5:8787");
+        assert_eq!(p.code.as_deref(), Some("ABC234"));
+        assert_eq!(p.token, None);
+
+        let p = parse_invite("lobby://join?url=http%3A%2F%2Fhost%3A8787&token=tok");
+        assert_eq!(p.base, "http://host:8787");
+        assert_eq!(p.token.as_deref(), Some("tok"));
+
+        let p = parse_invite("http://host:8787/i/CODE?token=tok");
+        assert_eq!(p.base, "http://host:8787");
+        assert_eq!(p.code.as_deref(), Some("CODE"));
+        assert_eq!(p.token.as_deref(), Some("tok"));
+
+        let p = parse_invite("ABCDEF");
+        assert_eq!(p.code.as_deref(), Some("ABCDEF"));
+        assert_eq!(p.base, "");
+    }
 }
 
 fn main() {

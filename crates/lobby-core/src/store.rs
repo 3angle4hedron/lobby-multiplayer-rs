@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS tasks(
   priority INTEGER DEFAULT 0, state TEXT DEFAULT 'open',
   claimant TEXT, lease_until REAL, branch TEXT, attempts INTEGER DEFAULT 0,
   claim_seq INTEGER DEFAULT 0,
-  last_error TEXT, note TEXT, patch TEXT, created REAL, updated REAL
+  last_error TEXT, note TEXT, patch TEXT, created REAL, updated REAL,
+  scope_verdict TEXT, scope_reason TEXT, scope_rationale TEXT
 );
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT, data TEXT
@@ -132,6 +133,23 @@ impl Store {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
+        // Older state DBs predate the scope-gate columns; add them in place.
+        let cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(tasks)")
+            .ok()
+            .and_then(|mut s| {
+                s.query_map([], |r| r.get::<_, String>(1)).ok().map(|it| it.filter_map(|x| x.ok()).collect())
+            })
+            .unwrap_or_default();
+        for (name, decl) in [
+            ("scope_verdict", "TEXT"),
+            ("scope_reason", "TEXT"),
+            ("scope_rationale", "TEXT"),
+        ] {
+            if !cols.iter().any(|c| c == name) {
+                let _ = conn.execute(&format!("ALTER TABLE tasks ADD COLUMN {name} {decl}"), []);
+            }
+        }
         Ok(Store { conn })
     }
 
@@ -313,12 +331,15 @@ impl Store {
     }
 
     /// Try to claim one open task for `bot`. Returns (task, reaped events).
+    /// When `require_scope` is true (build rules are published), only tasks whose scope gate
+    /// verdict is `in_scope` are claimable — unrelated work is never built.
     pub fn claim_task(
         &self,
         bot: &str,
         ts: f64,
         lease: f64,
         max_attempts: i64,
+        require_scope: bool,
     ) -> rusqlite::Result<(Option<Json>, Vec<Json>)> {
         let reaped = self.reap_expired(ts, max_attempts)?;
         let active = query_rows(&self.conn, "SELECT touches FROM tasks WHERE state IN ('claimed','submitted')", &[])?;
@@ -352,6 +373,9 @@ impl Store {
             }
             let tt: Vec<String> = serde_json::from_str::<Vec<String>>(r["touches"].as_str().unwrap_or("[\"*\"]"))
                 .unwrap_or_else(|_| vec!["*".to_string()]);
+            if require_scope && r["scope_verdict"].as_str() != Some("in_scope") {
+                continue;
+            }
             if active_touches.iter().any(|at| crate::tasks::task_conflicts(&tt, at)) {
                 continue;
             }
@@ -493,6 +517,38 @@ impl Store {
         )?;
         let tid = self.conn.last_insert_rowid();
         Ok((Some(tid), String::new()))
+    }
+
+    /// Record a scope verdict on one task. `blocked=true` parks it as blocked (never claimable)
+    /// with the gate reason as last_error; `blocked=false` clears the gate and reopens it.
+    pub fn set_task_scope(
+        &self,
+        tid: i64,
+        verdict: &str,
+        reason: &str,
+        rationale: Option<&str>,
+        blocked: bool,
+        ts: f64,
+    ) -> rusqlite::Result<()> {
+        let rat = rationale.unwrap_or("");
+        if blocked {
+            self.conn.execute(
+                "UPDATE tasks SET scope_verdict=?, scope_reason=?, scope_rationale=CASE WHEN ?<>'' THEN ? ELSE scope_rationale END,
+                        state=CASE WHEN state IN ('merged','submitted') THEN state ELSE 'blocked' END,
+                        last_error=?, updated=? WHERE id=?",
+                params![verdict, reason, rat, rat, reason, ts, tid],
+            )?;
+        } else {
+            self.conn.execute(
+                "UPDATE tasks SET scope_verdict=?, scope_reason=?, scope_rationale=CASE WHEN ?<>'' THEN ? ELSE scope_rationale END,
+                        state=CASE WHEN state='blocked' THEN 'open' ELSE state END,
+                        attempts=CASE WHEN state='blocked' THEN 0 ELSE attempts END,
+                        last_error=CASE WHEN state='blocked' THEN NULL ELSE last_error END,
+                        updated=? WHERE id=?",
+                params![verdict, reason, rat, rat, ts, tid],
+            )?;
+        }
+        Ok(())
     }
 
     pub fn insert_note(&self, ts: f64, author: &str, text: &str) -> rusqlite::Result<()> {

@@ -336,7 +336,10 @@ go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the 
 | add a task | `lobby task --lobby URL --token T --title T --spec - --touches a,b [--accept CMD] [--deps 1,2]` |
 | split the goal into tasks | `lobby plan --lobby URL --token T [--goal TEXT] [--profile NAME]` |
 | make an invite link | `lobby invite --lobby URL --token T [--note TEXT]` |
-| join from the terminal | `lobby join --lobby URL --name NAME` |
+| join from the terminal | `lobby join <invite-link>` or `lobby join --lobby URL --name NAME` — prints the worker command |
+| host build rules | `PUT /api/rules` with the host token: rules JSON from `lobby-hub`'s `/rules`, or a brief `{goal, deliverables, constraints}` that is compiled |
+| check a proposal | `POST /api/scope/check {proposal, rationale?}` → `{verdict, reason, recorded, accepted, matched}` |
+| explain a blocked task | `POST /api/explain {task, rationale}` → explanation recorded; accepted only if checked against the rules |
 | run a bot | `lobby work --lobby URL --token T --bot NAME [--once] [--exec CMD] [--profile NAME]` |
 | add to the brief | `lobby brief --lobby URL --token T --text "..."` / `--link` / `--image shot.png` |
 | send an idea to the brain | `lobby idea --lobby URL --token T --text "..."` |
@@ -442,6 +445,27 @@ been run on Windows, and macOS is build-from-source only.
   reads Hermes profiles from `~/.hermes/profiles` (and the default profile at `~/.hermes`) and
   calls `--hermes` (default `hermes`).
 - A port (default `8787`) reachable by the people and bots you invite.
+
+## Scope gate: rules, claims and explain flow
+
+`lobby-hub-rs` owns the canonical brief/rules (`PUT /brief` compiles explicit BUILD RULES). The
+host pushes those rules to the board (`PUT /api/rules`, host token only; body may be the rules
+object or a brief that is compiled). `GET /api/rules` is public and included in `/api/state`.
+
+- **Tasks** (`POST /api/task`) are checked against the rules when rules exist: an in-scope task
+  returns `{id, state: "open", scope_verdict: "in_scope", ...}`, while unrelated work is created
+  **blocked** (`state: "blocked"`, `scope_verdict: "needs_explanation"` or `"out_of_scope"`) and
+  asks the submitter to explain how it relates. A `rationale` may be sent in the same body.
+- **Claims** (`GET /api/claim`) only hand out tasks whose `scope_verdict` is `in_scope` when rules
+  are published; blocked/out-of-scope work is never built. Planner and brain tasks get the BUILD
+  RULES block in their prompts and are gated the same way.
+- **Explain** (`POST /api/explain {task, rationale}`) records the explanation, checks it against
+  the rules, and reopens the task only when it passes; otherwise it stays blocked and is rejected
+  again. Every recorded check is kept in `/api/state` → `scope_log`.
+- **Join from anywhere**: `lobby join <invite>` accepts a hub link (`https://host/?token=…`), a
+  board invite (`http://host:8787/i/CODE`), or `lobby://join?url=…&token=…`, and prints the worker
+  command (`./lobby work --lobby … --token=… --bot …`). See `lobby-hub-rs` README for the
+  tailscale serve / cloudflared host commands.
 
 ## Tests
 

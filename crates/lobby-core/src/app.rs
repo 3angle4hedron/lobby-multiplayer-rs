@@ -3,6 +3,7 @@
 //! through this one object (the Python used module globals + `LOCK`).
 
 use crate::config::Config;
+use crate::scope as rules_scope;
 use crate::store::{now, Store};
 use rusqlite::params;
 use serde_json::{json, Value as Json};
@@ -130,14 +131,120 @@ impl App {
 
     pub fn claim_task(&self, bot: &str) -> Option<Json> {
         let ts = now();
+        let require_scope = self.rules().is_some();
         let (task, events) = {
             let st = self.store.lock().unwrap();
-            st.claim_task(bot, ts, self.cfg.lease, self.cfg.max_attempts).unwrap_or((None, Vec::new()))
+            st.claim_task(bot, ts, self.cfg.lease, self.cfg.max_attempts, require_scope).unwrap_or((None, Vec::new()))
         };
         for e in events {
             self.emit(e["kind"].as_str().unwrap_or("task.claimed"), e["data"].clone());
         }
         task
+    }
+
+    // ------------------------------------------------------------------ build rules / scope gate
+    pub fn rules(&self) -> Option<Json> {
+        self.meta_get("build_rules").and_then(|s| serde_json::from_str::<Json>(&s).ok())
+    }
+
+    pub fn set_rules(&self, rules: &Json) {
+        self.meta_set("build_rules", &rules.to_string());
+    }
+
+    pub fn scope_log(&self) -> Vec<Json> {
+        self.meta_get("scope_log")
+            .and_then(|s| serde_json::from_str::<Vec<Json>>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn append_scope_log(&self, entry: Json) {
+        let mut log = self.scope_log();
+        log.push(entry);
+        if log.len() > 300 {
+            let drop_n = log.len() - 300;
+            log.drain(0..drop_n);
+        }
+        if let Ok(raw) = serde_json::to_string(&log) {
+            self.meta_set("scope_log", &raw);
+        }
+    }
+
+    /// Check a proposal against the stored rules and record a rationale when supplied.
+    /// Returns the check JSON (`verdict`, `reason`, `recorded`, `accepted`, `matched`).
+    pub fn scope_check(&self, proposal: &str, rationale: Option<&str>) -> Json {
+        let rules = self.rules();
+        let mut out = rules_scope::check_scope(rules.as_ref(), proposal, rationale);
+        let has = rationale.map(|r| !r.trim().is_empty()).unwrap_or(false);
+        out["recorded"] = json!(has);
+        if has {
+            self.append_scope_log(json!({
+                "ts": now(),
+                "proposal": proposal.trim(),
+                "rationale": rationale.unwrap_or("").trim(),
+                "verdict": out["verdict"],
+                "reason": out["reason"],
+                "recorded": true,
+                "matched": out["matched"],
+            }));
+        }
+        out
+    }
+
+    /// Gate a newly created (or existing) task against the published rules. When no rules are
+    /// published tasks keep the old behaviour and this returns None. Out-of-scope tasks are
+    /// blocked with the gate reason; in-scope tasks get `scope_verdict=in_scope` so claims allow
+    /// them.
+    pub fn gate_task(&self, tid: i64, proposal: &str, rationale: Option<&str>) -> Option<Json> {
+        let rules = self.rules();
+        rules.as_ref()?;
+        let out = self.scope_check(proposal, rationale);
+        let verdict = out["verdict"].as_str().unwrap_or("out_of_scope").to_string();
+        let reason = out["reason"].as_str().unwrap_or("").to_string();
+        let blocked = verdict != "in_scope";
+        let ts = now();
+        {
+            let st = self.store.lock().unwrap();
+            let _ = st.set_task_scope(tid, &verdict, &reason, rationale, blocked, ts);
+        }
+        self.emit(
+            "task.scope_checked",
+            json!({
+                "id": tid, "verdict": verdict, "reason": truncate(&reason, 300),
+                "recorded": out["recorded"], "blocked": blocked
+            }),
+        );
+        Some(out)
+    }
+
+    /// Re-classify every task that has not merged/submitted after rules are published/changed.
+    pub fn apply_rules_to_tasks(&self) -> Vec<Json> {
+        let Some(rules) = self.rules() else { return Vec::new() };
+        let tasks = self.store.lock().unwrap().tasks_list();
+        let mut out = Vec::new();
+        for t in tasks {
+            let state = t["state"].as_str().unwrap_or("");
+            if state == "merged" || state == "submitted" {
+                continue;
+            }
+            let tid = t["id"].as_i64().unwrap_or(0);
+            if tid == 0 {
+                continue;
+            }
+            let proposal = format!("{} {}", t["title"].as_str().unwrap_or(""), t["spec"].as_str().unwrap_or(""));
+            let rationale = t["scope_rationale"].as_str().filter(|s| !s.trim().is_empty());
+            let mut check = rules_scope::check_scope(Some(&rules), &proposal, rationale);
+            let has = rationale.is_some();
+            check["recorded"] = json!(has);
+            let verdict = check["verdict"].as_str().unwrap_or("out_of_scope").to_string();
+            let reason = check["reason"].as_str().unwrap_or("").to_string();
+            let blocked = verdict != "in_scope";
+            {
+                let st = self.store.lock().unwrap();
+                let _ = st.set_task_scope(tid, &verdict, &reason, rationale, blocked, now());
+            }
+            out.push(json!({"id": tid, "verdict": verdict, "reason": truncate(&reason, 200), "blocked": blocked}));
+        }
+        out
     }
 
     pub fn reject_task(&self, tid: i64, bot: Option<&str>, reason: &str) {
@@ -186,6 +293,8 @@ impl App {
     pub fn snapshot(&self) -> Json {
         self.reap_expired(now());
         let t = now();
+        let rules_now = self.rules();
+        let scope_log_now: Vec<Json> = self.scope_log().into_iter().rev().take(25).collect();
         let mut snap = {
             let st = self.store.lock().unwrap();
             let mut lob = st.lobby_row();
@@ -207,6 +316,8 @@ impl App {
                 "notes": st.notes_snapshot(40),
                 "brief": st.brief_snapshot(),
                 "ideas": st.ideas_snapshot(),
+                "rules": rules_now,
+                "scope_log": scope_log_now,
             })
         };
         // auto_status() takes the store lock itself: never call it while the guard is held.

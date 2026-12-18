@@ -185,6 +185,9 @@ fn handle_get(app: Arc<App>, req: Request) {
     if path == "/api/state" {
         return send_json(req, 200, Some(app.snapshot()));
     }
+    if path == "/api/rules" {
+        return send_json(req, 200, Some(json!({"ok": true, "rules": app.rules()})));
+    }
     if path == "/api/events" {
         let (id, rx) = app.subscribe();
         let name = app.lobby_row()["name"].as_str().unwrap_or("").to_string();
@@ -473,8 +476,141 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             );
             match tid {
                 None => err_json(req, 400, err),
-                Some(tid) => send_json(req, 200, Some(json!({"id": tid}))),
+                Some(tid) => {
+                    let title = body["title"].as_str().unwrap_or("");
+                    let spec = body["spec"].as_str().unwrap_or("");
+                    let rationale = body
+                        .get("rationale")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let outcome = app.gate_task(tid, &format!("{title} {spec}"), rationale);
+                    match outcome {
+                        None => send_json(req, 200, Some(json!({"id": tid}))),
+                        Some(o) => {
+                            let t = app.store.lock().unwrap().get_task(tid).unwrap_or_else(|| json!({}));
+                            send_json(
+                                req,
+                                200,
+                                Some(json!({
+                                    "id": tid,
+                                    "state": t["state"],
+                                    "scope_verdict": t["scope_verdict"],
+                                    "scope_reason": t["scope_reason"],
+                                    "accepted": o["accepted"],
+                                    "verdict": o["verdict"],
+                                    "reason": o["reason"],
+                                    "recorded": o["recorded"],
+                                })),
+                            )
+                        }
+                    }
+                }
             }
+        }
+        "/api/rules" => {
+            let Some(m) = m else {
+                return err_json(req, 401, "join first");
+            };
+            if !host_ok(&app, &m) {
+                return err_json(req, 403, HOST_ONLY_MSG);
+            }
+            if m["role"].as_str() != Some("host") {
+                return err_json(req, 403, "host only: build rules are set by the host");
+            }
+            let rules = match lobby_core::scope::parse_rules(&body, now()) {
+                Ok(r) => r,
+                Err(e) => return err_json(req, 400, e),
+            };
+            app.set_rules(&rules);
+            let rechecked = app.apply_rules_to_tasks();
+            app.emit("rules.updated", json!({"by": m["name"], "tasks": rechecked.len()}));
+            send_json(req, 200, Some(json!({"ok": true, "rules": rules, "rechecked": rechecked})));
+        }
+        "/api/scope/check" => {
+            let Some(_m) = m else {
+                return err_json(req, 401, "join first");
+            };
+            let proposal = body["proposal"].as_str().unwrap_or("").trim().to_string();
+            if proposal.is_empty() {
+                return err_json(req, 400, "proposal is required");
+            }
+            if proposal.chars().count() > 4000 {
+                return err_json(req, 400, "proposal is longer than 4000 characters");
+            }
+            let rationale = body
+                .get("rationale")
+                .or_else(|| body.get("explanation"))
+                .or_else(|| body.get("why"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let out = app.scope_check(&proposal, rationale);
+            send_json(
+                req,
+                200,
+                Some(json!({
+                    "ok": true,
+                    "verdict": out["verdict"],
+                    "reason": out["reason"],
+                    "recorded": out["recorded"],
+                    "accepted": out["accepted"],
+                    "matched": out["matched"],
+                    "proposal": proposal,
+                    "rationale": rationale.unwrap_or(""),
+                })),
+            );
+        }
+        "/api/explain" => {
+            let Some(_m) = m else {
+                return err_json(req, 401, "join first");
+            };
+            let Some(tid) = json_i64(&body["task"]) else {
+                return err_json(req, 400, "task id required");
+            };
+            let rationale = body["rationale"].as_str().unwrap_or("").trim().to_string();
+            if rationale.is_empty() {
+                return err_json(req, 400, "rationale is required: explain how the task relates to the build rules");
+            }
+            if app.rules().is_none() {
+                return err_json(req, 409, "no build rules published on this board yet — host must PUT /api/rules first");
+            }
+            let row = { app.store.lock().unwrap().get_task(tid) };
+            let Some(row) = row else {
+                return err_json(req, 404, format!("no task #{tid}"));
+            };
+            if matches!(row["state"].as_str(), Some("merged" | "submitted")) {
+                return err_json(req, 409, format!("task #{tid} is {}; explanations only apply to open or blocked tasks", row["state"]));
+            }
+            let proposal = format!("{} {}", row["title"].as_str().unwrap_or(""), row["spec"].as_str().unwrap_or(""));
+            let out = app.scope_check(&proposal, Some(&rationale));
+            let verdict = out["verdict"].as_str().unwrap_or("out_of_scope").to_string();
+            let reason = out["reason"].as_str().unwrap_or("").to_string();
+            let accepted = verdict == "in_scope";
+            {
+                let st = app.store.lock().unwrap();
+                let _ = st.set_task_scope(tid, &verdict, &reason, Some(&rationale), !accepted, now());
+            }
+            app.emit(
+                "task.explained",
+                json!({"id": tid, "verdict": verdict, "accepted": accepted, "recorded": true, "by": "member"}),
+            );
+            let t = app.store.lock().unwrap().get_task(tid).unwrap_or_else(|| json!({}));
+            send_json(
+                req,
+                200,
+                Some(json!({
+                    "ok": true,
+                    "task": tid,
+                    "verdict": verdict,
+                    "accepted": accepted,
+                    "reason": reason,
+                    "recorded": true,
+                    "state": t["state"],
+                    "scope_verdict": t["scope_verdict"],
+                    "scope_rationale": t["scope_rationale"],
+                })),
+            );
         }
         "/api/plan" => {
             let Some(m) = m else {
@@ -744,7 +880,7 @@ fn handle(app: Arc<App>, req: Request) {
     let method = req.method().clone();
     match method {
         Method::Get => handle_get(app, req),
-        Method::Post => handle_post(app, req),
+        Method::Post | Method::Put => handle_post(app, req),
         _ => {
             let _ = req.respond(Response::from_data(Vec::new()).with_status_code(405));
         }
