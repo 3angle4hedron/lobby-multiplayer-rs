@@ -34,11 +34,22 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
   hooks (prompt on stdin, JSON on stdout).
 - Public-link locks: `--host-writes-only` (brief/invite/plan/brain need the host code, implies
   `--gate-verify-only`) and `--gate-verify-only` — both refuse to start without `--verify`.
+- Group ask: `lobby group ask --question "..." [--users N] [--profiles all|a,b,c]
+  [--max-profiles N] [--effort auto|low|medium|high] [--json] [--dry-run] [--no-chair]
+  [--hermes PATH] [--timeout SECS]`. Indexes `~/.hermes/profiles/*` + default `~/.hermes`
+  (SOUL role + SKILL.md files at depth ≤6, no LLM), scores keyword overlap, picks K profiles
+  from `--users` (K = clamp(2 + floor(log2(users)) [+1 strong top], 2, min(total, users+2,
+  max-profiles))), runs them in parallel as `hermes -p NAME chat -q ... -Q`, routes final
+  `ASK <profile>: <question>` lines at high effort (max 2 hops / 2 peer asks; unknown/repeated
+  targets recorded as errors), chairs synthesis with `default` (`CHAIR default`) or `--no-chair`
+  deterministic `NO-CHAIR`, and writes a new receipt to
+  `~/.local/share/lobby/group-receipts/`. `--dry-run` calls nothing.
 
 ## Build and verify
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace` → 23 tests (6 golden parity, 6 unit, 11 integration).
+  `cargo test --workspace` → 34 tests (6 golden parity, 13 unit, 15 integration: 11 lobby + 4
+  group ask against a fake `hermes`).
 - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items` builds the docs clean.
 - `LOBBY_BIN=target/release/lobby sh examples/demo.sh` is the no-model end-to-end proof
   (host → join → task → worker → merge).

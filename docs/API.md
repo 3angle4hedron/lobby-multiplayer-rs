@@ -31,6 +31,10 @@ lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--once] [--max-tasks 0] [--timeout 900]
                     [--hermes-bin hermes] [--hermes-args ARGS] [--profile NAME]
                     [--exec CMD] [--no-local-check]
+lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
+                    [--max-profiles 0] [--effort auto|low|medium|high]
+                    [--hermes hermes] [--timeout 300] [--json] [--dry-run]
+                    [--no-chair]
 ```
 
 `--profile NAME` routes Hermes calls through `hermes -p NAME chat -q "<prompt>" -Q`; the
@@ -38,6 +42,15 @@ lobby work          --lobby URL --token T --bot NAME [--name NAME]
 master brain; on `work` it applies to that worker's executor; on `plan` and `brain` it overrides
 the profile for that one request. Invalid names exit 2 on the CLI and return 400 on
 `/api/plan` / `/api/brain`.
+
+`lobby group ask --question TEXT [--profiles all|a,b,c] [--users 1] [--max-profiles 0]
+[--effort auto|low|medium|high] [--hermes hermes] [--timeout 300] [--json] [--dry-run]
+[--no-chair]` is a standalone group query: it indexes `~/.hermes/profiles/*` and the `default`
+profile at `~/.hermes` (role from `SOUL.md`, skills from `SKILL.md` at depth ≤6), selects
+profiles by keyword relevance scaled by `--users`, assigns low/medium/high effort, calls them in
+parallel with `hermes -p NAME chat -q ... -Q`, routes final `ASK <profile>: <question>` lines
+for up to 2 hops / 2 peer asks per answer, chairs a synthesis with `default` unless
+`--no-chair`, and writes a new receipt under `~/.local/share/lobby/group-receipts/`.
 
 Environment: `LOBBY_HOME` (default `~/.lobby`) holds the default server state dir
 (`$LOBBY_HOME/server`) and worker checkouts (`$LOBBY_HOME/work/<slug>`). `LOBBY_PROFILE` is the

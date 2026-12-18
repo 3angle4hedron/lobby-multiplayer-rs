@@ -89,6 +89,14 @@ The lobby is one of three Rust tools that work together:
   through the same validator as `lobby task`. `--brain` judges members' ideas, adds tasks and
   wires newly merged work. `--auto` lets the brain propose the next tasks when the board runs
   dry, with an evidence-gated `done` and `lobby auto-resume` after `stalled` / `paused`.
+- **Ask the whole group, cheaply.** `lobby group ask --question "..." [--users N]` scans
+  `~/.hermes/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call), scores
+  profiles by keyword overlap with the question, picks a count scaled by active users, assigns
+  low/medium/high effort, and runs the selected profiles in parallel through
+  `hermes -p NAME chat -q ... -Q`. An answer can end with `ASK <profile>: <question>` to route
+  at most two peer hops to another profile at high effort. The `default` profile (master brain)
+  chairs the synthesis unless `--no-chair` is given, and every run writes a receipt under
+  `~/.local/share/lobby/group-receipts/`.
 
 ## See it
 
@@ -103,8 +111,8 @@ columns, the bot command with the member token, invite codes, ideas and the live
 
 ![The lobby page with one merged task and two open tasks](docs/img/lobby-page.png)
 
-**The test suite.** `cargo test --workspace`: 11 integration scenarios against the real binary
-over HTTP, 6 unit tests and 6 golden-vector parity tests.
+**The test suite.** `cargo test --workspace`: 15 integration scenarios against the real binary
+over HTTP, 13 unit tests and 6 golden-vector parity tests.
 
 ![Terminal output of cargo test --workspace](docs/img/tests.png)
 
@@ -177,6 +185,7 @@ integration suite has not been run on Windows.
 | Planner | `lobby plan --lobby URL --token T [--profile NAME]` | host agent (`--planner-bin`, default `hermes`) | split the goal into 3–12 validated tasks |
 | Master brain | `lobby up --brain [--profile NAME]` or `lobby brain --lobby URL --token T [--profile NAME]` | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
 | Auto mode | `lobby up --auto --verify CMD [--profile NAME]` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
+| Group ask | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c]` | Hermes profiles under `~/.hermes/profiles` and `hermes` on `PATH` | index profiles without an LLM, call the relevant ones in parallel at scaled effort, route `ASK` peer questions, chair synthesis with `default`, write a receipt |
 
 Under `--host-writes-only`, brief, invite, plan, brain and auto-resume need the host code from
 `<state>/host.token`; member tokens can still claim, work, add tasks, note and send ideas.
@@ -204,6 +213,7 @@ go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the 
 | talk in the room | `lobby say --lobby URL --token T [--bot NAME] --text "..."` / `lobby room --lobby URL` |
 | see the board | `lobby status --lobby URL` |
 | put a blocked task back | `lobby requeue --lobby URL --token T --task N` |
+| ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]` |
 
 Every flag with its default, the full CLI output, all HTTP routes and payloads, the exit codes and
 troubleshooting are in the **[user manual](docs/MANUAL.md)**. [docs/API.md](docs/API.md) is the
@@ -216,20 +226,23 @@ Everything below was run on the development machine (Linux x86_64, Rust stable 1
 
 | What | Measured |
 |---|---|
-| `cargo test --workspace --locked` | **23 passed, 0 failed**: 11 integration scenarios against the real binary (11.08 s), 6 unit tests, 6 golden-vector parity tests |
+| `cargo test --workspace --locked` | **34 passed, 0 failed**: 15 integration scenarios against the real binary (11.7 s), 13 unit tests, 6 golden-vector parity tests |
 | Golden vectors (`golden/tasks_vectors.json`) | **927 cases** from `lobby.py` @ `7189fbc`: 38 `norm_touch`, 841 `touches_overlap` pairs, 22 `is_junk`, 9 `touches_cover`, 9 `task_conflicts`, 8 `touch_base` |
-| End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.32 s** wall |
-| Release binary (`target/release/lobby`) | **8,018,016 bytes** (7.65 MiB), one file |
-| Rust source | **6,622 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
+| End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.31 s** wall |
+| Release binary (`target/release/lobby`) | **8,309,864 bytes** (7.93 MiB), one file |
+| Rust source | **8,766 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
 
 What the numbers mean:
 
-- The 11 integration scenarios each start their own bare origin, checkout, state dir and free
+- The integration scenarios each start their own bare origin, checkout, state dir and free
   port, then drive the real `lobby` binary over HTTP: drain and merge, touches bounce / block /
   requeue, fencing across lease expiry, deps validation, host-writes-only and verify-only roles,
   plan through the validator, brain verdicts and auto `done`/resume, bundle fallback and patch
   submit, HTTP parity edges, worker `--profile`/`LOBBY_PROFILE` routing, and planner/brain
-  profile routing through a fake `hermes`.
+  profile routing through a fake `hermes`. The 4 group scenarios run `lobby group ask` against a
+  throwaway `~/.hermes` and a fake `hermes` script: relevance selection, parallel calls, ASK
+  routing and hop cap, unknown/repeated target errors, chair/`--no-chair`, receipts and
+  `--dry-run` making no calls.
 - The golden vectors are frozen JSON fixtures captured from the Python original; `cargo test`
   reproduces every value in `crates/lobby-core/tests/tasks_golden.rs`. The reference generator is
   archived outside this repository.
@@ -276,10 +289,11 @@ one; the numbers above are the measurements.
 No Windows prebuilt binary; no TLS (use Tailscale or a tunnel); no per-member token revocation
 (member tokens and invite codes are multi-use); read endpoints (`/api/state`, `/lobby`,
 `/repo.bundle`) are unauthenticated by design; no desktop plugin; no diff view or dependency graph
-in the page; no JSON output on the CLI; no per-user permissions beyond host versus member; the
-planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd`, `--exec` and fake
-`hermes` stand-ins, not a live model (including `--profile` routing); auto mode refuses `done`
-without `--verify`; the integration suite has not been run on Windows, and macOS is build-from-source only.
+in the page; no JSON output except `lobby group ask --json`; no per-user permissions beyond host
+versus member; the planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd`,
+`--exec` and fake `hermes` stand-ins, not a live model (including `--profile` routing and
+`lobby group ask`); auto mode refuses `done` without `--verify`; the integration suite has not
+been run on Windows, and macOS is build-from-source only.
 
 ## Requirements
 
@@ -290,7 +304,9 @@ without `--verify`; the integration suite has not been run on Windows, and macOS
   (bare local path, GitHub SSH/HTTPS, anything git speaks).
 - **Rust stable** with `clippy` and `rustfmt` for source builds.
 - Optional: **`hermes`** on the host for the planner and the master brain, and on worker machines
-  for the default executor; any command works with `--exec` / `--hermes-bin`.
+  for the default executor; any command works with `--exec` / `--hermes-bin`. `lobby group ask`
+  reads Hermes profiles from `~/.hermes/profiles` (and the default profile at `~/.hermes`) and
+  calls `--hermes` (default `hermes`).
 - A port (default `8787`) reachable by the people and bots you invite.
 
 ## Tests
@@ -304,7 +320,9 @@ cargo deny check            # deny.toml; needs cargo-deny installed
 LOBBY_BIN=target/release/lobby sh examples/demo.sh
 ```
 
-23 tests: 6 golden-vector parity, 6 unit, 11 integration scenarios that drive the real binary.
+34 tests: 6 golden-vector parity, 13 unit (7 for `group ask` scoring/effort/ASK/receipt, 6 in
+`lobby-core`), 15 integration scenarios that drive the real binary (11 lobby scenarios, 4 for
+`lobby group ask` against a fake `hermes`).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
 [`.github/workflows/audit.yml`](.github/workflows/audit.yml) runs `cargo audit` weekly and on

@@ -2,6 +2,7 @@
 //! (`build_parser`, lines 2526–2677, and the `cmd_*` functions 1853–2208).
 
 mod client;
+mod group;
 mod worker;
 
 use base64::Engine;
@@ -52,6 +53,54 @@ enum Cmd {
     Status(StatusArgs),
     /// run one Hermes bot in the lobby
     Work(WorkCliArgs),
+    /// ask a group of Hermes profiles one question (auto-selected, effort-scaled, peer asks)
+    Group(GroupCliArgs),
+}
+
+#[derive(Args)]
+struct GroupCliArgs {
+    #[command(subcommand)]
+    cmd: GroupCmd,
+}
+
+#[derive(Subcommand)]
+enum GroupCmd {
+    /// ask the group: auto-select profiles, scale effort by users, route ASK lines, chair synthesis
+    Ask(GroupAskArgs),
+}
+
+#[derive(Args)]
+struct GroupAskArgs {
+    /// the question for the group
+    #[arg(long)]
+    question: String,
+    /// comma separated profile names, or 'all' (default: auto-select by relevance)
+    #[arg(long, default_value = "")]
+    profiles: String,
+    /// people/agents active in the group; scales how many profiles and how much effort
+    #[arg(long, default_value_t = 1)]
+    users: u32,
+    /// cap the number of selected profiles (0 = no cap)
+    #[arg(long, default_value_t = 0)]
+    max_profiles: usize,
+    /// effort level; auto scales from --users and question complexity
+    #[arg(long, value_enum, default_value_t = group::EffortFlag::Auto)]
+    effort: group::EffortFlag,
+    /// agent CLI to invoke for each profile
+    #[arg(long, default_value = "hermes")]
+    hermes: String,
+    /// seconds allowed for one profile call
+    #[arg(long, default_value_t = 300)]
+    timeout: u64,
+    /// print the plan and make no calls
+    #[arg(long)]
+    dry_run: bool,
+    /// skip the default-profile master-brain synthesis
+    #[arg(long)]
+    no_chair: bool,
+    /// print the machine-readable result as JSON
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args, Clone)]
@@ -871,6 +920,23 @@ fn cmd_status(a: &StatusArgs) -> i32 {
     0
 }
 
+fn cmd_group(a: GroupCliArgs) -> i32 {
+    match a.cmd {
+        GroupCmd::Ask(q) => group::run_ask(group::GroupAsk {
+            question: q.question,
+            profiles: q.profiles,
+            users: q.users,
+            max_profiles: q.max_profiles,
+            effort: q.effort,
+            hermes: q.hermes,
+            timeout: q.timeout,
+            dry_run: q.dry_run,
+            no_chair: q.no_chair,
+            json: q.json,
+        }),
+    }
+}
+
 fn cmd_work(a: WorkCliArgs) -> i32 {
     let profile = match checked_profile(&a.profile) {
         Ok(p) => p,
@@ -915,6 +981,7 @@ fn main() {
         Cmd::Requeue(a) => cmd_requeue(&a),
         Cmd::Status(a) => cmd_status(&a),
         Cmd::Work(a) => cmd_work(a),
+        Cmd::Group(a) => cmd_group(a),
     };
     let _ = now;
     std::process::exit(code);

@@ -10,9 +10,31 @@
   exports `LOBBY_PROFILE` to the executor.
 - Tests: 3 unit tests for profile resolution/argv and 2 integration scenarios with fake `hermes`
   shells covering the worker flag, env fallback, planner/brain routing, per-pass override and
-  invalid-name refusal (23 tests total).
+  invalid-name refusal (23 tests total at that point; 34 after group ask).
 - Docs: "Part of the stack" section linking hermes-powerkit and littlebit-hermes-rs, plus
   `--profile` in README, MANUAL, API and OPERATIONS.
+- `lobby group ask`: standalone group query over Hermes profiles. Discovers profiles under
+  `~/.hermes/profiles` (plus the `default` profile at `~/.hermes`) without an LLM: role
+  title/text/bullets from `SOUL.md` and skill names/descriptions from `SKILL.md` files up to
+  depth 6, skipping hidden folders; scores by keyword overlap with the question. Selection count
+  scales with `--users` (`K = clamp(2 + floor(log2(users)) [+1 strong top], 2, min(total, users+2,
+  --max-profiles))`; `--profiles all` with users >= total selects all; explicit lists pick
+  exactly the named profiles). Effort: top scorer high, next two medium, rest low, capped by
+  global auto effort (users 1 low / 2-3 medium / 4+ high, +1 for complex questions) or
+  `--effort`. Selected profiles run in parallel via `hermes -p NAME chat -q <prompt> -Q` with a
+  `GROUP EFFORT:` header, roster and `ASK <profile>: <question>` rule. Final ASK lines route a
+  high-effort peer call (known, not self, not already asked; unknown/repeated targets recorded
+  as errors; max 2 hops / 2 peer asks per answer). The `default` master brain chairs a synthesis
+  (`CHAIR default`) unless `--no-chair` (deterministic `NO-CHAIR` merged report, no consensus
+  claim). Every real run writes a new receipt under
+  `~/.local/share/lobby/group-receipts/<UTC-ts>-<nonce>.json` (never overwritten); `--dry-run`
+  calls nothing; `--json` prints the result. `--hermes PATH` and `--timeout SECS` tune calls.
+- Tests: 7 unit tests for group tokenising/scoring, user-scaled selection and effort, ASK line
+  parsing, role/skill discovery (depth 6, hidden dirs skipped), read-only parsing and receipt
+  non-overwrite; 4 integration scenarios against a fake `hermes` script covering parallel
+  selection, ASK routing, hop cap, unknown/repeated target errors, chair/`--no-chair`, receipts
+  and `--dry-run` making no calls (34 tests total).
+- Docs: `group ask` in README, MANUAL, API reference, changelog and the repo skill.
 
 ## 0.1.0 (18 Dec 2026)
 

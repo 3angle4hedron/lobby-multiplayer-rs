@@ -14,7 +14,7 @@ short form and [docs/PARITY.md](PARITY.md) maps the Rust binary to the Python or
 5. [Run a worker](#5-run-a-worker)
 6. [Tasks: touches, deps, priority](#6-tasks-touches-deps-priority)
 7. [The board page](#7-the-board-page)
-8. [Planner, master brain and auto mode](#8-planner-master-brain-and-auto-mode)
+8. [Planner, master brain, auto mode and group ask](#8-planner-master-brain-auto-mode-and-group-ask)
 9. [Command reference](#9-command-reference)
 10. [HTTP API and routes](#10-http-api-and-routes)
 11. [State, files and environment](#11-state-files-and-environment)
@@ -302,7 +302,7 @@ Adding work from the page takes a title, spec, touches, accept command and deps;
 for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` and read with
 `lobby room`.
 
-## 8. Planner, master brain and auto mode
+## 8. Planner, master brain, auto mode and group ask
 
 - **Planner.** `lobby plan --lobby URL --token T [--goal TEXT] [--profile NAME]` asks the host's
   agent (`--planner-bin`, default `hermes`; `--planner-cmd` is a test hook: prompt on stdin, JSON
@@ -328,6 +328,61 @@ for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` 
   green on `main`. Two empty proposals mark the lobby `stalled`; spending the pass budget marks
   it `paused`; `lobby auto-resume` clears the state and buys `--auto-resume-rounds` more passes
   while keeping `rounds_used` cumulative.
+
+### Group ask
+
+`lobby group ask --question "..."` asks several Hermes profiles the same question and merges
+their answers. It is a standalone CLI command: it needs no lobby server, no token and no keys.
+
+**Discovery and scoring (no LLM).** It scans `~/.hermes/profiles/<name>/` (skipping names that
+start with `.`): the `## Role — <Title> (<slug>)` section and its `What this agent is for`
+bullets in `SOUL.md` (falling back to `profile.yaml`'s description), and every `SKILL.md` under
+`<profile>/skills/` up to 6 folders deep, skipping hidden folders such as `.dupes` (frontmatter
+`name` and `description`). If `~/.hermes/profiles/default` does not exist but `~/.hermes/SOUL.md`
+or `~/.hermes/skills/` does, the default profile is indexed as `default`. Each profile becomes
+a keyword index; the relevance score is keyword overlap with the question, counted once per
+unique question token per source: name + role title 3, role text/bullets 2, skill name 2, skill
+description 1. Stopwords are dropped and plurals folded.
+
+**Selection and effort scale with active users.** `--users N` (default 1) is how many people or
+bots are using the group:
+
+- `K = clamp(2 + floor(log2(max(1, users))) + bonus, 2, min(total, users + 2, --max-profiles))`
+  where `bonus` is 1 when the top profile scores at least 2 and at least twice the runner-up.
+  With `--profiles all`, `users >= total` selects every responder. `--profiles a,b,c` selects
+  exactly those profiles; unknown names are recorded errors. `default` is the chair, not a
+  responder. `--max-profiles N` (0 = no cap) caps the result.
+- Effort tiers among the selected profiles: top scorer `high`, next two `medium`, the rest
+  `low`. Global auto effort caps them: users 1 = `low`, 2–3 = `medium`, 4+ = `high`, raised one
+  level when the question is complex (at least 140 chars or 20 words, multi-part/multi-line, or
+  contains a design/compare/implement/audit/optimize/plan/refactor/review/debug/migrate class
+  word). `--effort low|medium|high` overrides the auto calculation.
+
+**Calls, peer asks and chair.**
+
+- The selected profiles run in parallel, each as `hermes -p <profile> chat -q "<prompt>" -Q`
+  (`--hermes PATH` overrides the binary, `--timeout SECS` bounds one call). The prompt header
+  starts `GROUP EFFORT: low|medium|high.`, carries the one-line role of every other profile,
+  and ends with: `If another profile has what you need, end with one line: ASK <profile>:
+  <question>`.
+- If a final answer line is `ASK <profile>: <question>`, that profile is asked with `high`
+  effort. Targets must be known, not the speaker and not already asked in that chain; unknown,
+  self and repeated targets are recorded as errors, never a crash. At most 2 hops and 2 peer
+  asks per original answer.
+- If the `default` profile exists and `--no-chair` is not passed, it chairs a synthesis of all
+  answers and effort tags (labelled `CHAIR default`). With `--no-chair` (or no `default`
+  profile) the output is a deterministic merged report labelled `NO-CHAIR`, with no consensus
+  claim.
+- `--dry-run` prints the plan, calls nothing and writes no receipt. Every real run writes a new
+  receipt (never overwrites) to
+  `~/.local/share/lobby/group-receipts/<UTC-ts>-<nonce>.json` with the question, users, effort
+  plan, selected profiles (score, effort, ok, ms, answer excerpt, peer findings), peer asks,
+  chair status and errors, then prints the path. `--json` prints the machine-readable result.
+
+```sh
+lobby group ask --question "Compare Rust and Go for CLIs" --users 2 --dry-run
+lobby group ask --question "Compare Rust and Go for CLIs" --users 4 --json
+```
 
 ## 9. Command reference
 
@@ -360,6 +415,10 @@ lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--once] [--max-tasks 0] [--timeout 900]
                     [--hermes-bin hermes] [--hermes-args ARGS] [--profile NAME]
                     [--exec CMD] [--no-local-check]
+lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
+                    [--max-profiles 0] [--effort auto|low|medium|high]
+                    [--hermes hermes] [--timeout 300] [--json] [--dry-run]
+                    [--no-chair]
 ```
 
 What the client commands print:
@@ -378,6 +437,7 @@ What the client commands print:
 | `room` | `<author>: <text>` per note; `--last 0` prints every note |
 | `requeue` | `task #N back in the pool` |
 | `status` | lobby name and goal, verify and lease, people and bots online, then one line per task: `#id state [touches] → claimant  title  ! last_error` |
+| `group ask` | the plan (`users`, `global_effort`, `k`, `selected from N candidates`, one line per profile with score/effort/skills/keywords/role), each answer, `ASK -> target` peer lines, `CHAIR default` synthesis or the `NO-CHAIR` merged report, errors, `receipt: PATH`, one summary line; `--dry-run` prints only the plan, `--json` prints the result object |
 
 `lobby status` and `lobby room` need no token. Everything else on `/api/*` needs
 `X-Lobby-Token: <token>` or `?token=<token>`.
@@ -438,6 +498,7 @@ Event kinds: `lobby.opened`, `member.joined`, `bot.joined`, `task.created`, `tas
 | Host token | `<state>/host.token` — 32 hex chars, generated once per DB, mode 0600; never in `/api/state`, events, the page or the binary |
 | Worker checkouts | `--dir DIR`, default `$LOBBY_HOME/work/<slug>`; contains `repo/`, `wt/` and a copy of the worker's `lobby` binary |
 | Brief images | stored in SQLite; served at `/api/brief/<id>/raw` |
+| Group-ask receipts | `~/.local/share/lobby/group-receipts/<UTC-ts>-<nonce>.json`; one file per real `lobby group ask`, never overwritten |
 
 There is no config file: every option is a flag on `lobby up` (or the worker command).
 `LOBBY_HOME` and `LOBBY_PROFILE` are the environment variables the binary reads; `PREFIX` and
@@ -453,6 +514,10 @@ Startup migrates older task tables by adding `patch` and `claim_seq` columns.
 | `1` | client commands, `up`, `work` | the request failed (the error goes to stderr); for `up`, a server error; for `work`, `bot register failed` |
 | `2` | `up`, `work`, argument parsing | `up` startup checks: `--host-writes-only` / `--gate-verify-only` / `--auto` without `--verify`, bad or dirty `--repo`, no origin and no `--repo-url`, state dir or DB open error, invalid `--profile` name. `work`: the lobby published no `repo_url`, clone timed out or failed, bundle clone failed, invalid `--profile` name. Clap also exits 2 on a usage error |
 | `3` | `work` | the lobby was unreachable for `--lost-after` claims in a row (default 5) |
+
+For `lobby group ask`: exit 2 on an empty question, no discoverable profiles, no selected
+profile, or a clap usage error; exit 1 when no selected profile answered or the receipt could
+not be written; otherwise 0.
 
 ## 13. Troubleshooting
 
@@ -511,6 +576,10 @@ the invite link. Never share `<state>/host.token`.
 `rounds_used` cumulative and buys the configured extra passes. Check the page's auto box for the
 state and the summary.
 
+**`lobby: no Hermes profiles found`** — `lobby group ask` looks for `~/.hermes/profiles/*/SOUL.md`
+(or `profile.yaml` or `skills/`) and the default profile at `~/.hermes`. Check `HOME` and that the
+profiles are installed (`hermes profile list`); `--profiles a,b,c` names profiles explicitly.
+
 **Windows** — only `install.ps1` (build from source with Rust) is supported; there is no
 Windows prebuilt binary and the integration suite has not been run on Windows.
 
@@ -520,4 +589,4 @@ Windows prebuilt binary and the integration suite has not been run on Windows.
 - [docs/API.md](API.md), [docs/PARITY.md](PARITY.md), [docs/OPERATIONS.md](OPERATIONS.md).
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — crates, threads, storage, request flow.
 - [SECURITY.md](../SECURITY.md) — reporting and in-scope surface.
-- [tests/README.md](../tests/README.md) — where the 18 tests live and how to run them.
+- [tests/README.md](../tests/README.md) — where the 34 tests live and how to run them.
