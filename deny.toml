@@ -1,0 +1,33 @@
+# cargo-deny policy: `cargo deny check` runs in CI (ci.yml, job `deny`).
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# Vulnerabilities fail the check. An "unmaintained" or "unsound" notice that comes from a
+# crate we do not own is listed here with the reason and the date it was last checked.
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "0BSD",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "allow" # the tree is small; forcing one version is not ours to do
+wildcards = "allow" # workspace path dependencies carry no version; Cargo.lock is committed
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

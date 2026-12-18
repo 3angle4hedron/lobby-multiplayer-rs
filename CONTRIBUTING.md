@@ -21,6 +21,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items
+cargo deny check          # deny.toml; needs cargo-deny installed
 cargo build --release --locked
 LOBBY_BIN=target/release/lobby sh examples/demo.sh
 PREFIX=/tmp/lobby-prefix sh install.sh

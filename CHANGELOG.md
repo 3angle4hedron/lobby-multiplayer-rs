@@ -32,3 +32,7 @@ First Rust rebuild of `lobby-multiplayer` (Python `lobby.py` @ `7189fbc`).
   `install.ps1`, CI running fmt/clippy/tests/rustdoc/release build/shell syntax/demo, release
   workflow tag-gated to the Cargo version with `SHA256SUMS.txt`, weekly `cargo audit` workflow.
 - Repo carries Rust source only; golden vectors are frozen JSON fixtures, the reference Python generator is archived outside the repo.
+- Repository presentation: README in the product style (badges, hero image, real screenshots from
+  `examples/demo.sh`, `cargo test` and a live page), `docs/MANUAL.md`, `RELEASE_NOTES.md`,
+  issue/PR templates, weekly Dependabot for cargo and GitHub Actions, `deny.toml` with a
+  `cargo-deny` CI job.

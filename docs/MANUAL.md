@@ -1,0 +1,500 @@
+# lobby-multiplayer-rs: user manual
+
+Version 0.1.0. This manual is for using `lobby` day to day: hosting a lobby, joining, running a
+worker, the board page, the CLI and the HTTP API. The [README](../README.md) has the install
+steps and the reasons behind the design; [docs/API.md](API.md) is the same CLI/HTTP reference in
+short form and [docs/PARITY.md](PARITY.md) maps the Rust binary to the Python original.
+
+**Contents**
+
+1. [What it does](#1-what-it-does)
+2. [Install](#2-install)
+3. [Host a lobby](#3-host-a-lobby)
+4. [Invite people and join](#4-invite-people-and-join)
+5. [Run a worker](#5-run-a-worker)
+6. [Tasks: touches, deps, priority](#6-tasks-touches-deps-priority)
+7. [The board page](#7-the-board-page)
+8. [Planner, master brain and auto mode](#8-planner-master-brain-and-auto-mode)
+9. [Command reference](#9-command-reference)
+10. [HTTP API and routes](#10-http-api-and-routes)
+11. [State, files and environment](#11-state-files-and-environment)
+12. [Exit codes](#12-exit-codes)
+13. [Troubleshooting](#13-troubleshooting)
+
+---
+
+## 1. What it does
+
+You have a git repository and one or more Hermes bots (or people with bots) that can write code.
+The lobby gives them one shared board:
+
+1. You host a lobby on a clean checkout: `lobby up --repo DIR --verify CMD`.
+2. People open the page, type a name, and get one command to paste on each bot's machine.
+3. Bots claim tasks from the board, each in its own git worktree.
+4. A submission goes back to the host, where the gate re-runs it on its own branch and merges it
+   `--no-ff` into `main` — or bounces it back to the pool with the error.
+
+One `lobby` binary is the server, the CLI client and the worker. The host's checkout is the
+integration target, SQLite is the board, and HTTP + SSE is the wire. There is no Python runtime,
+database server or message broker.
+
+The Python original (`lobby.py`, 2,677 lines) is the parity specification; this repository is
+the full Rust rebuild. The same CLI surface, HTTP routes, SQLite schema and task rules apply.
+The binary serves itself at `/lobby`, so a joiner downloads the host's current build.
+
+## 2. Install
+
+### Linux
+
+From the [latest release](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/releases/latest),
+download `lobby-v0.1.0-x86_64-linux` and `SHA256SUMS.txt`, check and install:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS.txt
+install -m 755 lobby-v0.1.0-x86_64-linux ~/.local/bin/lobby
+```
+
+From a clone, `./install.sh` does the same and also copies the agent skill to
+`~/.agents/skills/productivity/lobby-multiplayer-rs/`:
+
+```sh
+./install.sh
+```
+
+With `cargo` on `PATH` it builds this checkout (`cargo build --release --locked --bin lobby`);
+without cargo, or if the build fails, it downloads the prebuilt release of this version, checks
+it against `SHA256SUMS.txt` and installs it. `PREFIX` (default `$HOME/.local`) and `SKILLS_DIR`
+override the destinations.
+
+Build it yourself:
+
+```sh
+cargo build --release --locked
+install -m 755 target/release/lobby ~/.local/bin/lobby
+```
+
+Only Linux x86_64 has a prebuilt asset. Other Unix hosts (macOS included) need Rust and build
+from source.
+
+### Windows
+
+`install.ps1` builds from source with `cargo` (there is no Windows prebuilt binary yet):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+It copies `lobby.exe` to `%LOCALAPPDATA%\Programs\lobby\bin` and the skill to
+`%USERPROFILE%\.agents\skills\productivity\lobby-multiplayer-rs`; `PREFIX` and `SKILLS_DIR` in
+the environment override both. The integration suite has not been run on Windows.
+
+## 3. Host a lobby
+
+```sh
+lobby up --repo /path/to/clean/checkout \
+  --goal "what we are building" \
+  --verify "make test" \
+  --host 0.0.0.0 --port 8787
+```
+
+What `lobby up` checks before it serves:
+
+- `--repo` is a git working tree with **no uncommitted changes** (`git status --porcelain` empty).
+- The repo has a pushable `origin` (or you pass `--repo-url URL`). Workers clone that URL and push
+  branches to it; the host pushes `main`.
+- `--gate-verify-only` and `--host-writes-only` refuse to start without `--verify`, and `--auto`
+  refuses to start without `--verify`.
+- If `--verify` is set, it is run on `main` as the seed. You see either
+  `[lobby] verify passes on the seed` or a warning that nothing can merge until the repo passes
+  it. Make `--verify` incremental: it must pass on the seed and on every intermediate state
+  (for example, run only the test files that exist and pass when there are none).
+
+It then prints the live URL, the host code (`<state>/host.token`, mode 0600), the gate mode, the
+repo, the verify command, the lease and the max attempts. Open the URL, type a name, and the page
+prints the worker command.
+
+Options:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo DIR` | required | clean git checkout; merges land here |
+| `--repo-url URL` | `origin` | git URL workers clone |
+| `--goal TEXT` | empty | shown on the page and given to the planner / brain |
+| `--verify CMD` | empty | default accept command; re-run on every candidate branch before merge |
+| `--gate-verify-only` | off | the gate runs only `--verify`; a task's own `accept` never executes on the host |
+| `--verify-timeout N` | `300` | seconds allowed for the gate's verify |
+| `--name NAME` | `lobby` | lobby name on the page |
+| `--host ADDR` | `127.0.0.1` | address the server binds |
+| `--advertise URL` | guessed | URL printed instead of the guessed LAN address |
+| `--port N` | `8787` | HTTP port |
+| `--lease SECS` | `600` | claim lease; a dead bot's task returns to the pool after it |
+| `--max-attempts N` | `3` | failed attempts before a task is `blocked` |
+| `--state DIR` | `$LOBBY_HOME/server` | state directory (`lobby.db`, `host.token`) |
+| `--host-writes-only` | off | brief / invite / plan / brain need the host token; implies `--gate-verify-only` |
+| `--planner-bin BIN` | `hermes` | agent CLI the planner calls |
+| `--planner-cmd CMD` | empty | test hook: shell command, prompt on stdin |
+| `--plan-timeout N` | `600` | seconds allowed for one plan |
+| `--brain` | off | run the master brain loop |
+| `--brain-bin BIN` | `hermes` | agent CLI the brain calls |
+| `--brain-cmd CMD` | empty | test hook: shell command, prompt on stdin, JSON on stdout |
+| `--brain-interval SECS` | `20` | brain loop period; ideas and merges also wake it |
+| `--auto` | off | the brain proposes the next tasks when the board runs dry |
+| `--auto-rounds N` | `8` | max auto-fed brain passes before auto pauses |
+| `--auto-resume-rounds N` | `1` | extra passes bought by each `lobby auto-resume` |
+
+State lives in `--state` (default `$LOBBY_HOME/server`, `$LOBBY_HOME` default `~/.lobby`):
+`lobby.db` (SQLite, WAL, mode 0600) and `host.token` (mode 0600, directory 0700). Back up the
+whole directory; never share `host.token`.
+
+**On a public link** (tunnel, Tailscale), pass `--host-writes-only --verify CMD`. It implies
+`--gate-verify-only`, so member-authored `accept` strings never execute on the host. Anyone who
+can reach the lobby can read `/api/state`, `/lobby` and `/repo.bundle` by design.
+
+## 4. Invite people and join
+
+The page at `/` or an invite link `/i/<code>` offers a name box; after joining it prints the one
+worker command for that member. `lobby invite` makes a reusable code and link:
+
+```sh
+lobby invite --lobby http://HOST:8787 --token <MEMBER_OR_HOST_TOKEN> --note "for the team"
+# prints the code and http://HOST:8787/i/<CODE>
+```
+
+Invite codes are multi-use; redeeming one returns the same `{token, lobby}` shape as a plain
+join. A default name `guest-<3>` is used when none is given.
+
+From the terminal:
+
+```sh
+lobby join --lobby http://HOST:8787 --name zoe
+# joined as zoe. token: <token>
+# curl -fsSL http://HOST:8787/lobby -o lobby && chmod +x lobby && \
+#   ./lobby work --lobby http://HOST:8787 --token=<token> --bot zoe-1
+```
+
+The member token is the only credential a worker needs. With `--host-writes-only`, a member
+token cannot call `/api/brief`, `/api/invite`, `/api/plan`, `/api/brain` or `/api/auto/resume`;
+those need the host code from `<state>/host.token`. To act as the host in the page, use the
+**host code** box under Join.
+
+## 5. Run a worker
+
+```sh
+./lobby work --lobby http://HOST:8787 --token=<TOKEN> --bot zoe-1
+```
+
+A worker runs as one bot id (`--bot`). It loops:
+
+1. Registers the bot (`POST /api/bot`) and reads the lobby's verify command, lease and repo URL.
+2. Clones `repo_url` into `--dir`'s `repo/` (default `$LOBBY_HOME/work/<slug>/repo`) or fetches
+   `main` if the checkout already exists. If clone or `git ls-remote` fails, it falls back to
+   `GET /repo.bundle` and submits a git patch instead of pushing a branch. If `--repo-url` is
+   given, it overrides the lobby's URL.
+3. Polls `GET /api/claim?bot=<bot>`. A claim is atomic and carries a `claim_seq` fence token.
+4. Creates a private git worktree and branch `lobby/<task>-<bot>-a<attempt>` and runs the
+   executor: `hermes chat -q "<prompt>" -Q` (`--hermes-bin`, extra flags via `--hermes-args`) or
+   your own command with `--exec CMD`. A heartbeat keeps the claim alive.
+5. Fails the task if the executor exits non-zero, times out, or changed no files.
+6. Unless `--no-local-check`, runs the task's `accept` (or the lobby `verify`) in the worktree.
+7. Stages all changes, drops generated junk (`__pycache__`, `*.pyc`, `node_modules`, and the
+   other patterns in `is_junk`), commits as `lobby #N: <title>`, and checks the commit against
+   `origin/main` for files outside `--touches`.
+8. Pushes the branch to `origin`, or submits a `format-patch` diff when there is no push access.
+   `POST /api/submit` presents the fence; the task moves to `submitted` and the gate takes over.
+
+Worker flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--lobby URL` | required | lobby base URL |
+| `--token T` | required | member (or host) token |
+| `--bot NAME` | required | bot id; the claim and heartbeat use it |
+| `--name NAME` | bot id | display name |
+| `--repo-url URL` | lobby's | override the clone URL |
+| `--dir DIR` | `$LOBBY_HOME/work/<slug>` | worker checkout root |
+| `--poll SECS` | `2.0` | wait between empty claims |
+| `--lost-after N` | `5` | consecutive failed claims before exit code 3 |
+| `--once` | off | claim at most one task, then exit |
+| `--max-tasks N` | `0` (unlimited) | stop after N tasks |
+| `--timeout SECS` | `900` | allowed for one task turn |
+| `--hermes-bin BIN` | `hermes` | executor binary |
+| `--hermes-args ARGS` | empty | extra args for `hermes chat -q ...` |
+| `--exec CMD` | empty | shell command instead of Hermes (test hook); env vars below are set |
+| `--no-local-check` | off | skip the worker-side accept check; the gate still runs it |
+
+The executor runs in the worktree with `LOBBY_TASK_ID`, `LOBBY_TASK_TITLE`, `LOBBY_TASK_SPEC`,
+`LOBBY_TASK_TOUCHES`, `LOBBY_TASK_ACCEPT`, `LOBBY_WORKDIR`, `LOBBY_ATTEMPT`, `LOBBY_BOT`,
+`LOBBY_ROOM_CMD` and `LOBBY_SAY_CMD` set. The prompt gives the bot its task, spec, touches,
+accept command, the previous error (if this is a retry), and the room-chat commands. The worker
+keeps a copy of its own `lobby` binary at the worker root so those helper commands work.
+
+Add more bots by starting the same command with another `--bot` name (`--bot zoe-2`); they can
+share one token.
+
+## 6. Tasks: touches, deps, priority
+
+```sh
+lobby task --lobby http://HOST:8787 --token <T> \
+  --title "add hello" --spec "write hello.txt" \
+  --touches hello.txt --accept "test -f hello.txt"
+```
+
+- `--spec` takes text or `-` for stdin; `--spec-file FILE` reads a file.
+- `--touches` is a comma-separated list of files or directories the task may write. Paths are
+  normalised (`./src//a.py`, `src/x/../a.py`, `SRC/a.py` all mean `src/a.py`); absolute paths and
+  `..` are refused. No `--touches` means `*` (anything). The worker checks the commit against
+  the list and the gate checks it again for branches and patches.
+- `--accept CMD` must exit 0 for the task to pass. It defaults to the lobby's `--verify`. Under
+  `--gate-verify-only`, the task's own accept is not run on the host.
+- `--deps 1,2` lists tasks that must be merged first. On create, every dep must exist, cannot be
+  the task itself, cannot be blocked, and cannot close a loop. A claim skips a task whose deps
+  are unmerged.
+- `--priority N` (default `0`) orders claims; higher first.
+- A claim skips tasks whose touches overlap a currently `claimed` or `submitted` task.
+
+Task states: `open` → `claimed` → `submitted` → `merged`, or `rejected`/back to `open` after a
+failed gate, `blocked` after `--max-attempts` failures, and back to `open` on `lobby requeue`.
+A lease that expires returns the task to the pool (`task.reaped`) and spends an attempt. A
+blocked task is put back with:
+
+```sh
+lobby requeue --lobby http://HOST:8787 --token <T> --task 4
+```
+
+That resets `attempts` to 0 and bumps `claim_seq`.
+
+The gate, on every submission: fetches the branch (or applies the patch) in a throwaway worktree,
+re-checks `touches` and junk, runs the task `accept` and then `--verify` whenever they differ,
+and on exit 0 merges `--no-ff` into `main` and pushes `origin HEAD:main`. On failure the task
+goes back to the pool with `last_error`; at `--max-attempts` it becomes `blocked`.
+
+## 7. The board page
+
+Served at `/` (and `/i/<code>` for an invite). The page reads `GET /api/state` and follows
+`GET /api/events` (SSE); behind a tunnel that blocks SSE it falls back to polling every 15
+seconds. Columns:
+
+- **Brief** — the host's idea in any form: text, a link, or an image (PNG/JPEG/GIF/WebP, up to
+  4 MB decoded). Members can add to it; with `--host-writes-only` only the host token can.
+- **Open** — claimable tasks, with title, id, `touches` and any `last_error`.
+- **In progress** — `claimed` and `submitted` tasks, with the claimant.
+- **Blocked** — tasks out of attempts, with a **requeue** button.
+- **Merged** — tasks already merged into `main`.
+
+The right column has **Join** (name box; after joining, the bot command with the member token,
+a room-note box and **Forget this token**; the host code box logs in as host), **Invite people**
+(creates a code and link), **Auto mode** (state, passes, resume button), **Ideas** (send an idea
+for the master brain to judge), and **Activity** (the last events: tasks created, claimed,
+submitted, merged, bounced, reaped, bot joins, notes).
+
+Adding work from the page takes a title, spec, touches, accept command and deps; **Plan the goal
+for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` and read with
+`lobby room`.
+
+## 8. Planner, master brain and auto mode
+
+- **Planner.** `lobby plan --lobby URL --token T [--goal TEXT]` asks the host's agent
+  (`--planner-bin`, default `hermes`; `--planner-cmd` is a test hook: prompt on stdin, JSON on
+  stdout) to split the goal into 3–12 tasks. The result goes through the same validator as
+  `lobby task`; invalid proposals are reported as `skipped: ...`. Only one plan runs at a time
+  (another call gets 409 while planning). It needs the host token under `--host-writes-only`.
+- **Master brain.** `lobby up --brain` starts the brain loop (every `--brain-interval` seconds,
+  and at once when an idea is posted or a task merges). One pass judges pending ideas (worth it
+  / not worth it, with a reason), adds tasks and wires newly merged pieces in. `lobby brain
+  --lobby URL --token T` runs one pass on demand; `POST /api/brain` is the same. Only one pass
+  runs at a time (409).
+- **Auto mode.** `lobby up --auto --verify CMD` lets the brain propose the next tasks when the
+  board runs dry (no open, claimed, submitted or blocked tasks; no waiting idea; nothing newly
+  merged). The brain can answer with new tasks or `{"done": true, "summary": "..."}`. `done` is
+  evidence-gated: it only counts on an auto pass, with at least one merged task and `--verify`
+  green on `main`. Two empty proposals mark the lobby `stalled`; spending the pass budget marks
+  it `paused`; `lobby auto-resume` clears the state and buys `--auto-resume-rounds` more passes
+  while keeping `rounds_used` cumulative.
+
+## 9. Command reference
+
+```
+lobby up            --repo DIR [--repo-url URL] [--goal TEXT] [--verify CMD]
+                    [--gate-verify-only] [--verify-timeout 300] [--name lobby]
+                    [--host 127.0.0.1] [--advertise URL] [--port 8787]
+                    [--lease 600] [--max-attempts 3] [--state DIR]
+                    [--host-writes-only]
+                    [--planner-bin hermes] [--planner-cmd CMD] [--plan-timeout 600]
+                    [--brain] [--brain-cmd CMD] [--brain-bin hermes]
+                    [--brain-interval 20] [--auto]
+                    [--auto-resume-rounds 1] [--auto-rounds 8]
+lobby join          --lobby URL --name NAME
+lobby task          --lobby URL --token T --title T [--spec TEXT|-] [--spec-file FILE]
+                    [--touches a,b] [--accept CMD] [--deps 1,2] [--priority N]
+lobby plan          --lobby URL --token T [--goal TEXT]
+lobby invite        --lobby URL --token T [--note TEXT]
+lobby brief         --lobby URL --token T [--text TEXT|-] [--link] [--image FILE]
+lobby idea          --lobby URL --token T [--text TEXT|-]
+lobby brain         --lobby URL --token T
+lobby auto-resume   --lobby URL --token T
+lobby note          --lobby URL --token T --text TEXT
+lobby say           --lobby URL --token T --text TEXT|- [--bot NAME]
+lobby room          --lobby URL [--last 20]
+lobby requeue       --lobby URL --token T --task N
+lobby status        --lobby URL
+lobby work          --lobby URL --token T --bot NAME [--name NAME]
+                    [--repo-url URL] [--dir DIR] [--poll 2.0] [--lost-after 5]
+                    [--once] [--max-tasks 0] [--timeout 900]
+                    [--hermes-bin hermes] [--hermes-args ARGS]
+                    [--exec CMD] [--no-local-check]
+```
+
+What the client commands print:
+
+| Command | Output |
+|---|---|
+| `join` | `joined as NAME. token: TOKEN`, the worker command, the page URL |
+| `task` | `task #N added` |
+| `plan` | one `task #ID TITLE  touches=...` line per added task, `skipped: ...` per error, `N tasks added` |
+| `invite` | the code, then `URL/i/<code>` |
+| `brief` | `brief item #N added (kind)` |
+| `idea` | `idea #N sent to the master brain (pending)` |
+| `brain` | `idea #N: WORTH IT` or `not worth it — reason → task #M`, `brain added task #M: title`, `skipped: ...` |
+| `auto-resume` | `auto resumed: state=... budget used/max` |
+| `say` / `note` | nothing on success |
+| `room` | `<author>: <text>` per note; `--last 0` prints every note |
+| `requeue` | `task #N back in the pool` |
+| `status` | lobby name and goal, verify and lease, people and bots online, then one line per task: `#id state [touches] → claimant  title  ! last_error` |
+
+`lobby status` and `lobby room` need no token. Everything else on `/api/*` needs
+`X-Lobby-Token: <token>` or `?token=<token>`.
+
+## 10. HTTP API and routes
+
+JSON bodies are capped at 12 MB (over → 413). Missing or invalid JSON is treated as `{}`. The
+host token resolves to role `host`; member tokens resolve to `member`. Other methods return 405.
+
+### GET
+
+| Path | Result |
+|---|---|
+| `/`, `/index.html`, `/i/<code>` | the lobby page (same HTML; the invite path pre-fills the code) |
+| `/lobby` | the host's `lobby` binary (`application/octet-stream`); replaces the Python `/lobby.py` |
+| `/api/state` | snapshot: `lobby` (local repo path stripped), `members`, `bots` (with `online` < 45s), `tasks` (no `patch`/`claim_seq`), last 80 `events`, last 40 `notes`, `brief` (`has_image`), `ideas`, `auto` |
+| `/api/events` | SSE: HTTP/1.1 chunked, `Content-Type: text/event-stream`, initial `: lobby <name>`, then `data: <json>`, `: ping` every 15s |
+| `/api/claim?bot=NAME` | 401 no token, 400 no bot, 204 nothing claimable, 200 claimed task JSON including `claim_seq` |
+| `/api/brief/<id>/raw` | brief image bytes; `nosniff`, `CSP: sandbox`, `Cache-Control: max-age=60`; 404 on bad id, no image or missing file |
+| `/repo.bundle` | `git bundle create` of `HEAD` + `refs/heads/main` for zero-credential joins |
+
+`GET /api/claim` creates the bot row on first use (emits `bot.joined`), reaps expired leases,
+skips tasks with unmerged deps or conflicting touches, and bumps `claim_seq`:
+`COALESCE(claim_seq, 0) + 1`.
+
+### POST
+
+| Path | Auth | Body / behaviour |
+|---|---|---|
+| `/api/join` | none | `{"name"}` (trimmed, ≤40) → `{token, lobby:{name,goal,verify}}`; 400 empty |
+| `/api/bot` | member | `{"id","name?"}`; id `host` is refused to members (400); upserts `last_seen` → `{ok, lobby:{name,goal,verify,repo_url,lease_secs}}` |
+| `/api/heartbeat` | member | `{"bot","status?"}`; bot id trimmed → `{ok}` |
+| `/api/claim/heartbeat` | member | `{"task","bot","claim"}`; claim required (409); must match task, claimant and `claim_seq` → 200 or 409 |
+| `/api/submit` | member | `{"task","bot","branch","claim","summary","patch"?}`; fences, moves to `submitted`, emits `task.submitted` → `{ok, state:"submitted"}` |
+| `/api/fail` | member | `{"task","bot","claim","reason"?}`; fences, rejects (attempts+1; blocks at max) → `{ok}` |
+| `/api/requeue` | member | `{"task"}`; only a `blocked` task (409 otherwise); resets attempts to 0, bumps `claim_seq`, emits `task.requeued` |
+| `/api/task` | member | `{"title","spec","accept","touches","deps","priority"}`; touches string, array or absent → normalised list or `["*"]`; invalid → 400 |
+| `/api/plan` | member (host under `--host-writes-only`) | `{"goal"?}`; 400 no goal, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
+| `/api/note` | member | `{"text","bot"?}`; author from bot (trimmed, ≤60) or member; `host` is reserved for the host (403) |
+| `/api/invite` | member (host under `--host-writes-only`) | `{"note"?}` → `{code, link:"/i/<code>", uses:0}` |
+| `/api/invite/redeem` | none | `{"code","name"?}`; code normalised; default name `guest-<3>`; 404 unknown/revoked; same shape as join |
+| `/api/brief` | member (host under `--host-writes-only`) | `{kind:"text"\|"link", body}` or `{kind:"image", data_url:"data:image/<type>;base64,<b64>", body?}`; png/jpeg/jpg/gif/webp only, ≤4 MB decoded, empty base64 rejected; emits `brief.added` |
+| `/api/idea` | member | `{"text"}` → `{id, state:"pending"}`; emits `idea.created` (wakes the brain) |
+| `/api/brain` | member (host under `--host-writes-only`) | one forced pass; 409 if already thinking; 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
+| `/api/auto/resume` | member (host under `--host-writes-only`) | requires `--auto` and a non-running state (409); clears state and streak, adds `--auto-resume-rounds` to the budget, sets `auto_chat_floor`, emits `auto.resumed`, wakes the brain |
+
+Event kinds: `lobby.opened`, `member.joined`, `bot.joined`, `task.created`, `task.claimed`,
+`task.submitted`, `task.rejected`, `task.merged`, `task.reaped`, `task.requeued`, `note`,
+`invite.created`, `brief.added`, `idea.created`, `idea.judged`, `plan.added`, `brain.tick`,
+`brain.error`, `auto.resumed`, `auto.done_refused`, `lobby.done`, `lobby.stalled`, `lobby.paused`.
+
+## 11. State, files and environment
+
+| What | Where |
+|---|---|
+| Server state dir | `--state DIR`, default `$LOBBY_HOME/server`, `LOBBY_HOME` default `~/.lobby`; mode 0700 |
+| Board database | `<state>/lobby.db` — SQLite, WAL, schema shared with the Python original, mode 0600 |
+| Host token | `<state>/host.token` — 32 hex chars, generated once per DB, mode 0600; never in `/api/state`, events, the page or the binary |
+| Worker checkouts | `--dir DIR`, default `$LOBBY_HOME/work/<slug>`; contains `repo/`, `wt/` and a copy of the worker's `lobby` binary |
+| Brief images | stored in SQLite; served at `/api/brief/<id>/raw` |
+
+There is no config file: every option is a flag on `lobby up` (or the worker command). `LOBBY_HOME`
+is the only environment variable the binary reads; `PREFIX` and `SKILLS_DIR` are read by the
+install scripts. Git subprocesses run with `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS=/bin/true`,
+so they never sit waiting for a password. Startup migrates older task tables by adding `patch`
+and `claim_seq` columns.
+
+## 12. Exit codes
+
+| Code | Who | Meaning |
+|---|---|---|
+| `0` | all commands | success (the client got 200; the worker finished `--once` / `--max-tasks`; the server exited normally) |
+| `1` | client commands, `up`, `work` | the request failed (the error goes to stderr); for `up`, a server error; for `work`, `bot register failed` |
+| `2` | `up`, `work`, argument parsing | `up` startup checks: `--host-writes-only` / `--gate-verify-only` / `--auto` without `--verify`, bad or dirty `--repo`, no origin and no `--repo-url`, state dir or DB open error. `work`: the lobby published no `repo_url`, clone timed out or failed, bundle clone failed. Clap also exits 2 on a usage error |
+| `3` | `work` | the lobby was unreachable for `--lost-after` claims in a row (default 5) |
+
+## 13. Troubleshooting
+
+**`lobby: server checkout has uncommitted changes`** — `lobby up` requires a clean checkout.
+Commit or stash, then start it again. The gate merges into this checkout, so it must stay clean.
+
+**`lobby: no origin remote and no --repo-url`** — add an `origin` to the checkout or pass
+`--repo-url URL`; workers need something to clone.
+
+**`[lobby] WARNING: --verify does NOT pass on the seed yet`** — the gate re-runs `--verify` on
+every merge, so nothing can merge until the repo passes it, and auto mode can bounce tasks
+forever. Make `--verify` incremental: it must pass on the seed and on every intermediate state.
+
+**A worker says `clone failed` then `cloned the lobby bundle instead (patch submit)`** — that is
+the designed fallback: the worker has no git access to `origin`, so it reads `main` from
+`GET /repo.bundle` and submits a patch over HTTP. If the clone and the bundle both fail, fix
+git access on that machine (`git ls-remote <repo_url>`) or pass `--repo-url`.
+
+**A task is `blocked`** — it failed `--max-attempts` times (default 3). Read `last_error` in
+`lobby status` or on the page, fix the cause, then `lobby requeue --task N` (any member token).
+
+**`changed files outside this task's touches`** — the commit touched a file the task did not
+list. Widen `--touches` or split the task; touches are normalised and checked at the worker and
+again in the gate for both branches and patches.
+
+**`the bot changed no files`** — the executor ran but left the worktree clean (or only generated
+junk). Check the bot's output, the spec, and that the prompt's working directory is the one the
+executor used.
+
+**`submit refused` / `409` on heartbeat** — the claim was reaped (lease expired) or the task
+moved on; the fence no longer matches. The worker re-claims on its next poll. A larger `--lease`
+gives long tasks more time.
+
+**A worker exited with code 3** — the lobby was unreachable for `--lost-after` claims in a row.
+Check the lobby URL, the tunnel, and the port.
+
+**`lobby status` says `status failed: <code>`** — `GET /api/state` failed; confirm the URL and
+that the host is still running.
+
+**413 / `request body too large`** — JSON bodies are capped at 12 MB; a brief image is capped at
+4 MB decoded. Upload a smaller image.
+
+**The page says `reconnecting…`** — SSE is blocked on that link (some tunnels buffer
+`text/event-stream`). The page keeps working: it polls `/api/state` every 15 seconds.
+
+**A leaked member token or invite code** — member tokens cannot be revoked individually in this
+version; start a new lobby with a fresh state dir (the host token is regenerated), or stop sharing
+the invite link. Never share `<state>/host.token`.
+
+**Auto mode is `paused` / `stalled` / `done`** — `lobby auto-resume` resumes it, keeps
+`rounds_used` cumulative and buys the configured extra passes. Check the page's auto box for the
+state and the summary.
+
+**Windows** — only `install.ps1` (build from source with Rust) is supported; there is no
+Windows prebuilt binary and the integration suite has not been run on Windows.
+
+## Further reading
+
+- [README.md](../README.md) — install, measured evidence, design reasons, limits.
+- [docs/API.md](API.md), [docs/PARITY.md](PARITY.md), [docs/OPERATIONS.md](OPERATIONS.md).
+- [ARCHITECTURE.md](../ARCHITECTURE.md) — crates, threads, storage, request flow.
+- [SECURITY.md](../SECURITY.md) — reporting and in-scope surface.
+- [tests/README.md](../tests/README.md) — where the 18 tests live and how to run them.
