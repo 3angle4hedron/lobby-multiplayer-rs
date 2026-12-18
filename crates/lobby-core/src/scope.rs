@@ -561,7 +561,7 @@ mod tests {
         let brief = json!({
             "goal": "Build a lobby scope gate",
             "deliverables": ["PUT /api/rules on the board", "claims gated by the rules"],
-            "constraints": ["No telemetry or analytics", "eni touches crates/lobby-http/src/lib.rs"]
+            "constraints": ["No telemetry or analytics", "writer touches crates/lobby-http/src/lib.rs"]
         });
         parse_rules(&brief, 1.0).unwrap()
     }
