@@ -7,7 +7,7 @@ mod worker;
 use base64::Engine;
 use clap::{Args, Parser, Subcommand};
 use lobby_core::store::{now, random_hex};
-use lobby_core::{App, Config};
+use lobby_core::{profile, App, Config};
 use lobby_gate::{git, verify_main};
 use serde_json::{json, Value as Json};
 use std::path::{Path, PathBuf};
@@ -113,6 +113,9 @@ struct UpArgs {
     brain_cmd: String,
     #[arg(long, default_value = "hermes")]
     brain_bin: String,
+    /// Hermes profile for the planner and master brain (`hermes -p NAME ...`); LOBBY_PROFILE fallback
+    #[arg(long, default_value = "")]
+    profile: String,
     #[arg(long, default_value_t = 20.0)]
     brain_interval: f64,
     /// auto mode: when the board runs dry the brain proposes the next tasks by itself
@@ -165,6 +168,9 @@ struct GoalArgs {
     /// override the lobby goal
     #[arg(long, default_value = "")]
     goal: String,
+    /// Hermes profile for this plan pass; LOBBY_PROFILE fallback
+    #[arg(long, default_value = "")]
+    profile: String,
 }
 
 #[derive(Args)]
@@ -209,6 +215,9 @@ struct AutoResumeArgs {
 struct BrainArgs {
     #[command(flatten)]
     lt: LobbyToken,
+    /// Hermes profile for this brain pass; LOBBY_PROFILE fallback
+    #[arg(long, default_value = "")]
+    profile: String,
 }
 
 #[derive(Args)]
@@ -287,6 +296,9 @@ struct WorkCliArgs {
     /// extra args for `hermes chat -q ...`
     #[arg(long, default_value = "")]
     hermes_args: String,
+    /// Hermes profile for this worker (`hermes -p NAME ...`); LOBBY_PROFILE fallback
+    #[arg(long, default_value = "")]
+    profile: String,
     /// test hook: shell command instead of hermes
     #[arg(long = "exec", default_value = "")]
     exec_cmd: String,
@@ -329,7 +341,22 @@ fn chmod(path: &Path, mode: u32) {
     }
 }
 
+/// Resolve `--profile` with the `LOBBY_PROFILE` fallback and reject names that could be read
+/// as a Hermes flag or contain a path separator.
+fn checked_profile(raw: &str) -> Result<String, i32> {
+    let p = profile::resolve(raw);
+    if !p.is_empty() && !profile::valid_name(&p) {
+        eprintln!("lobby: invalid profile name {p:?} — use letters, digits, '-', '_' or '.' (no leading '-')");
+        return Err(2);
+    }
+    Ok(p)
+}
+
 fn cmd_up(a: UpArgs) -> i32 {
+    let profile = match checked_profile(&a.profile) {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
     let verify = a.verify.trim().to_string();
     if (a.gate_verify_only || a.host_writes_only) && verify.is_empty() {
         eprintln!(
@@ -401,9 +428,11 @@ fn cmd_up(a: UpArgs) -> i32 {
         state_dir: state.clone(),
         planner_bin: a.planner_bin.clone(),
         planner_cmd: a.planner_cmd.clone(),
+        planner_profile: profile.clone(),
         plan_timeout: a.plan_timeout,
         brain_bin: a.brain_bin.clone(),
         brain_cmd: a.brain_cmd.clone(),
+        brain_profile: profile,
         brain_interval: a.brain_interval.max(1.0),
         auto_mode: a.auto,
         auto_rounds: a.auto_rounds.max(1),
@@ -481,7 +510,11 @@ fn cmd_up(a: UpArgs) -> i32 {
             "[lobby] master brain on: every {:.0}s via {}",
             app.cfg.brain_interval,
             if app.cfg.brain_cmd.is_empty() {
-                format!("{} chat -q", app.cfg.brain_bin)
+                if app.cfg.brain_profile.is_empty() {
+                    format!("{} chat -q", app.cfg.brain_bin)
+                } else {
+                    format!("{} -p {} chat -q", app.cfg.brain_bin, app.cfg.brain_profile)
+                }
             } else {
                 app.cfg.brain_cmd.clone()
             }
@@ -587,7 +620,14 @@ fn cmd_task(a: &TaskArgs) -> i32 {
 }
 
 fn cmd_plan(a: &GoalArgs) -> i32 {
-    let body = if a.goal.is_empty() { json!({}) } else { json!({"goal": a.goal}) };
+    let profile = match checked_profile(&a.profile) {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    let mut body = if a.goal.is_empty() { json!({}) } else { json!({"goal": a.goal}) };
+    if !profile.is_empty() {
+        body["profile"] = json!(profile);
+    }
     let (st, r) = client::req(&a.lt.lobby, "POST", "/api/plan", Some(&a.lt.token), Some(&body), 900);
     if st != 200 {
         eprintln!("plan failed: {}", client::err_text(&r));
@@ -739,7 +779,15 @@ fn cmd_idea(a: &IdeaArgs) -> i32 {
 }
 
 fn cmd_brain(a: &BrainArgs) -> i32 {
-    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/brain", Some(&a.lt.token), Some(&json!({})), 620);
+    let profile = match checked_profile(&a.profile) {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    let mut body = json!({});
+    if !profile.is_empty() {
+        body["profile"] = json!(profile);
+    }
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/brain", Some(&a.lt.token), Some(&body), 620);
     if st != 200 {
         eprintln!("brain failed: {}", client::err_text(&r));
         return 1;
@@ -824,6 +872,10 @@ fn cmd_status(a: &StatusArgs) -> i32 {
 }
 
 fn cmd_work(a: WorkCliArgs) -> i32 {
+    let profile = match checked_profile(&a.profile) {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
     let args = worker::WorkArgs {
         lobby: a.lobby,
         token: a.token,
@@ -838,6 +890,7 @@ fn cmd_work(a: WorkCliArgs) -> i32 {
         timeout: a.timeout,
         hermes_bin: a.hermes_bin,
         hermes_args: a.hermes_args,
+        profile,
         exec_cmd: a.exec_cmd,
         local_check: !a.no_local_check,
     };

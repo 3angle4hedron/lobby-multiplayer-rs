@@ -537,6 +537,176 @@ fn bundle_fallback_and_patch_submit() {
 }
 
 #[test]
+fn worker_profile_flag_and_env_fall_back_to_hermes() {
+    let t = TempDir::new("worker-profile");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30"]);
+    let token = join(&lobby.base, "zoe");
+    let fake = write_profile_stub(
+        &t.path,
+        "fake-hermes.sh",
+        "#!/bin/sh\nprintf '__LOBBY_ARG__%s' \"$@\" > \"$LOBBY_TEST_ARGS\"\nprintf '%s' \"$LOBBY_PROFILE\" > \"$LOBBY_TEST_PROFILE_OUT\"\nprintf '%s\\n' \"${LOBBY_TEST_CONTENT:-hi}\" > hello.txt\necho fake hermes done\n",
+    );
+
+    // explicit --profile wins over LOBBY_PROFILE, and the executor env carries the profile too
+    let cap1 = t.path.join("args1.txt");
+    let cap1_env = t.path.join("args1.env");
+    let (st, _) = add_task(
+        &lobby.base,
+        &token,
+        json!({"title": "profiled", "spec": "write hello", "touches": ["hello.txt"], "accept": "test -f hello.txt"}),
+    );
+    assert_eq!(st, 200);
+    let out = work_once_env(
+        &t.path,
+        &lobby.base,
+        &token,
+        "zoe-1",
+        &["--hermes-bin", &fake, "--profile", "repo-engineer"],
+        &[
+            ("LOBBY_TEST_ARGS", cap1.to_str().unwrap()),
+            ("LOBBY_TEST_PROFILE_OUT", cap1_env.to_str().unwrap()),
+            ("LOBBY_PROFILE", "ignored-env"),
+            ("LOBBY_TEST_CONTENT", "one"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "worker: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(wait_state(&lobby.base, 1, "merged", 15000), "{}", lobby.log_text());
+    let cap = std::fs::read_to_string(&cap1).unwrap();
+    assert!(
+        cap.starts_with(
+            "__LOBBY_ARG__-p__LOBBY_ARG__repo-engineer__LOBBY_ARG__chat__LOBBY_ARG__-q__LOBBY_ARG__You are one worker"
+        ),
+        "{cap}"
+    );
+    assert!(cap.contains("__LOBBY_ARG__-Q"), "{cap}");
+    assert!(!cap.contains("__LOBBY_ARG__ignored-env"), "{cap}");
+    assert_eq!(std::fs::read_to_string(&cap1_env).unwrap(), "repo-engineer");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("profile repo-engineer"), "{stdout}");
+
+    // no flag: LOBBY_PROFILE is the fallback
+    let cap2 = t.path.join("args2.txt");
+    let cap2_env = t.path.join("args2.env");
+    let (st, _) = add_task(
+        &lobby.base,
+        &token,
+        json!({"title": "env profile", "spec": "write hello again", "touches": ["hello.txt"], "accept": "test -f hello.txt"}),
+    );
+    assert_eq!(st, 200);
+    let out = work_once_env(
+        &t.path,
+        &lobby.base,
+        &token,
+        "zoe-2",
+        &["--hermes-bin", &fake],
+        &[
+            ("LOBBY_TEST_ARGS", cap2.to_str().unwrap()),
+            ("LOBBY_TEST_PROFILE_OUT", cap2_env.to_str().unwrap()),
+            ("LOBBY_PROFILE", "red-team"),
+            ("LOBBY_TEST_CONTENT", "two"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "worker: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(wait_state(&lobby.base, 2, "merged", 15000), "{}", lobby.log_text());
+    let cap = std::fs::read_to_string(&cap2).unwrap();
+    assert!(
+        cap.starts_with(
+            "__LOBBY_ARG__-p__LOBBY_ARG__red-team__LOBBY_ARG__chat__LOBBY_ARG__-q__LOBBY_ARG__You are one worker"
+        ),
+        "{cap}"
+    );
+    assert_eq!(std::fs::read_to_string(&cap2_env).unwrap(), "red-team");
+
+    // an invalid profile name is refused before any network or executor call
+    let out =
+        cli(&t.path, &["work", "--lobby", &lobby.base, "--token", &token, "--bot", "zoe-3", "--profile", "bad name"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid profile name"));
+}
+
+#[test]
+fn brain_and_planner_profiles_reach_hermes() {
+    let t = TempDir::new("server-profile");
+    let (_origin, checkout) = seed_repo(&t.path);
+
+    let fake_brain = write_profile_stub(
+        &t.path,
+        "fake-brain.sh",
+        "#!/bin/sh\nprintf '__LOBBY_ARG__%s' \"$@\" > \"$LOBBY_TEST_ARGS\"\ncat <<'LOBBY_STUB_EOF'\n{\"ideas\":[],\"tasks\":[]}\nLOBBY_STUB_EOF\n",
+    );
+    let cap_b = t.path.join("brain-args.txt");
+    let lobby = start_lobby_env(
+        &t.path,
+        &checkout,
+        &[
+            "--verify",
+            "true",
+            "--brain",
+            "--brain-interval",
+            "60",
+            "--brain-bin",
+            &fake_brain,
+            "--profile",
+            "repo-engineer",
+        ],
+        &[("LOBBY_TEST_ARGS", cap_b.to_str().unwrap()), ("LOBBY_PROFILE", "ignored-env")],
+    );
+    let host = lobby.host_token();
+    let _ = cli_ok(&t.path, &["brain", "--lobby", &lobby.base, "--token", &host]);
+    let args = std::fs::read_to_string(&cap_b).unwrap();
+    assert!(args.starts_with("__LOBBY_ARG__-p__LOBBY_ARG__repo-engineer__LOBBY_ARG__chat__LOBBY_ARG__-q"), "{args}");
+    assert!(args.contains("__LOBBY_ARG__-Q"), "{args}");
+    assert!(!args.contains("__LOBBY_ARG__ignored-env"), "{args}");
+
+    // a per-pass --profile overrides the lobby's configured profile
+    let _ = cli_ok(&t.path, &["brain", "--lobby", &lobby.base, "--token", &host, "--profile", "researcher"]);
+    let args = std::fs::read_to_string(&cap_b).unwrap();
+    assert!(args.starts_with("__LOBBY_ARG__-p__LOBBY_ARG__researcher__LOBBY_ARG__chat__LOBBY_ARG__-q"), "{args}");
+
+    // bad profile names are refused by the API too
+    let (st, j) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({"profile": "bad name"}));
+    assert_eq!(st, 400, "{j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("invalid profile name"), "{j}");
+
+    // planner: LOBBY_PROFILE fallback on `up`, then a per-call --profile override
+    let p2 = t.path.join("plan-root");
+    std::fs::create_dir_all(&p2).unwrap();
+    let fake_plan = write_profile_stub(
+        &t.path,
+        "fake-plan.sh",
+        "#!/bin/sh\nprintf '__LOBBY_ARG__%s' \"$@\" > \"$LOBBY_TEST_ARGS\"\ncat <<'LOBBY_STUB_EOF'\n{\"tasks\":[{\"key\":\"t1\",\"title\":\"contract\",\"spec\":\"interface\",\"touches\":[\"a.txt\"],\"accept\":\"test -f a.txt\"}]}\nLOBBY_STUB_EOF\n",
+    );
+    let cap_p = p2.join("plan-args.txt");
+    let lobby2 = start_lobby_env(
+        &p2,
+        &checkout,
+        &["--verify", "true", "--goal", "build the thing", "--planner-bin", &fake_plan],
+        &[("LOBBY_TEST_ARGS", cap_p.to_str().unwrap()), ("LOBBY_PROFILE", "local-models")],
+    );
+    let host2 = lobby2.host_token();
+    let out = cli_ok(&p2, &["plan", "--lobby", &lobby2.base, "--token", &host2]);
+    assert!(out.contains("1 tasks added"), "{out}");
+    let args = std::fs::read_to_string(&cap_p).unwrap();
+    assert!(args.starts_with("__LOBBY_ARG__-p__LOBBY_ARG__local-models__LOBBY_ARG__chat__LOBBY_ARG__-q"), "{args}");
+    let _ = cli_ok(&p2, &["plan", "--lobby", &lobby2.base, "--token", &host2, "--profile", "repo-engineer"]);
+    let args = std::fs::read_to_string(&cap_p).unwrap();
+    assert!(args.starts_with("__LOBBY_ARG__-p__LOBBY_ARG__repo-engineer__LOBBY_ARG__chat__LOBBY_ARG__-q"), "{args}");
+    let out = cli(&p2, &["plan", "--lobby", &lobby2.base, "--token", &host2, "--profile", "bad name"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
 fn http_parity_edges_brief_claim_strings_sse_and_room_zero() {
     use std::io::{Read, Write};
     let t = TempDir::new("http-edges");
@@ -620,4 +790,15 @@ fn http_parity_edges_brief_claim_strings_sse_and_room_zero() {
     assert!(got.contains("text/event-stream"), "{got}");
     assert!(got.contains("Transfer-Encoding: chunked"), "{got}");
     assert!(got.contains(": lobby"), "{got}");
+}
+
+fn write_profile_stub(dir: &std::path::Path, name: &str, body: &str) -> String {
+    let path = dir.join(name);
+    std::fs::write(&path, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path.to_string_lossy().to_string()
 }

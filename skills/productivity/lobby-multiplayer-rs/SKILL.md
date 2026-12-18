@@ -19,16 +19,18 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
 - Join: `lobby join --lobby URL --name NAME` → token + the worker command.
   The page's command fetches the host's binary: `curl -fsSL URL/lobby -o lobby && chmod +x lobby
   && ./lobby work --lobby URL --token=*** --bot <slug>-1`.
-- Worker: `lobby work --lobby URL --token T --bot NAME [--once] [--exec 'cmd'] [--dir DIR]`.
-  `--exec` swaps Hermes for a shell stub (tests). The worker claims a task, works in a private
-  git worktree, heartbeats the claim (`claim_seq` fence), checks touches, commits, pushes the
-  branch or submits a patch, then lets the gate merge.
+- Worker: `lobby work --lobby URL --token T --bot NAME [--once] [--exec 'cmd'] [--dir DIR]
+  [--profile NAME]`. `--profile` (or `LOBBY_PROFILE`) routes Hermes as
+  `hermes -p NAME chat -q "<prompt>" -Q`. `--exec` swaps Hermes for a shell stub (tests). The
+  worker claims a task, works in a private git worktree, heartbeats the claim (`claim_seq`
+  fence), checks touches, commits, pushes the branch or submits a patch, then lets the gate merge.
 - Add work: `lobby task --lobby URL --token T --title T --spec - --touches a,b [--accept CMD]
-  [--deps 1,2]`; `lobby plan --lobby URL --token T` asks the host's planner; `lobby status`
-  prints the board; `lobby requeue --task N` unblocks; `lobby room --last 20` / `lobby say`
-  read and post room chat.
-- Brain/auto: `lobby up --brain` (loop, `--brain-interval`), `lobby brain` (one pass),
-  `--auto [--auto-rounds N]`, `lobby auto-resume`. `--planner-cmd` / `--brain-cmd` are test
+  [--deps 1,2]`; `lobby plan --lobby URL --token T [--profile NAME]` asks the host's planner;
+  `lobby status` prints the board; `lobby requeue --task N` unblocks; `lobby room --last 20` /
+  `lobby say` read and post room chat.
+- Brain/auto: `lobby up --brain [--profile NAME]` (loop, `--brain-interval`), `lobby brain
+  [--profile NAME]` (one pass), `--auto [--auto-rounds N]`, `lobby auto-resume`. `--profile` on
+  `up` also routes the planner (`hermes -p NAME ...`); `--planner-cmd` / `--brain-cmd` are test
   hooks (prompt on stdin, JSON on stdout).
 - Public-link locks: `--host-writes-only` (brief/invite/plan/brain need the host code, implies
   `--gate-verify-only`) and `--gate-verify-only` — both refuse to start without `--verify`.
@@ -36,7 +38,7 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
 ## Build and verify
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace` → 18 tests (6 golden parity, 3 unit, 9 integration).
+  `cargo test --workspace` → 23 tests (6 golden parity, 6 unit, 11 integration).
 - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items` builds the docs clean.
 - `LOBBY_BIN=target/release/lobby sh examples/demo.sh` is the no-model end-to-end proof
   (host → join → task → worker → merge).

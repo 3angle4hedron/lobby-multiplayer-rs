@@ -2,7 +2,7 @@
 //! 1337–1852). Thread-per-connection on `tiny_http`, state under `App`.
 
 use base64::Engine;
-use lobby_brain::{apply_plan, new_invite_code, norm_code, run_planner};
+use lobby_brain::{apply_plan, new_invite_code, norm_code, run_planner_as};
 use lobby_core::store::{now, random_hex, truncate_chars};
 use lobby_core::App;
 use lobby_gate::{git, tail};
@@ -496,7 +496,11 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if goal.is_empty() {
                 return err_json(req, 400, "no goal: start the lobby with --goal or send a goal in the body");
             }
-            let (items, err) = run_planner(&app, &goal);
+            let profile = body["profile"].as_str().map(str::trim).unwrap_or("");
+            if !profile.is_empty() && !lobby_core::profile::valid_name(profile) {
+                return err_json(req, 400, format!("invalid profile name: {profile:?}"));
+            }
+            let (items, err) = run_planner_as(&app, &goal, profile);
             let Some(items) = items else {
                 return err_json(req, 502, err);
             };
@@ -684,7 +688,11 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 Ok(g) => g,
                 Err(_) => return err_json(req, 409, "the master brain is already thinking"),
             };
-            let (res, err) = lobby_brain::run_brain(&app, true);
+            let profile = body["profile"].as_str().map(str::trim).unwrap_or("");
+            if !profile.is_empty() && !lobby_core::profile::valid_name(profile) {
+                return err_json(req, 400, format!("invalid profile name: {profile:?}"));
+            }
+            let (res, err) = lobby_brain::run_brain_as(&app, true, profile);
             drop(guard);
             if !err.is_empty() {
                 return err_json(req, 502, err);

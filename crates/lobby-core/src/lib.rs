@@ -7,6 +7,7 @@
 pub mod app;
 pub mod config;
 pub mod proc;
+pub mod profile;
 pub mod store;
 pub mod tasks;
 

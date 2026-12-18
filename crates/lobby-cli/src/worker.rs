@@ -5,6 +5,7 @@
 
 use crate::client;
 use lobby_core::proc::{run_program, run_shell, Out};
+use lobby_core::profile::hermes_args;
 use lobby_core::store::now;
 use lobby_core::tail_chars;
 use lobby_core::tasks::{is_junk, touches_cover};
@@ -28,6 +29,7 @@ pub struct WorkArgs {
     pub timeout: u64,
     pub hermes_bin: String,
     pub hermes_args: String,
+    pub profile: String,
     pub exec_cmd: String,
     pub local_check: bool,
 }
@@ -225,7 +227,10 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
             println!("[{bot}] fetch timed out; retrying on the next loop");
         }
     }
-    println!("[{bot}] live. lobby {base} — waiting for work");
+    println!(
+        "[{bot}] live. lobby {base}{} — waiting for work",
+        if a.profile.is_empty() { String::new() } else { format!(" profile {}", a.profile) }
+    );
 
     let worker = Worker {
         base: base.clone(),
@@ -403,7 +408,7 @@ impl Worker {
             .replace("@@PREVIOUS@@", &previous)
             .replace("@@ROOM@@", &room_cmd)
             .replace("@@SAY@@", &say_cmd);
-        let envs = vec![
+        let mut envs = vec![
             ("LOBBY_TASK_ID".to_string(), tid.to_string()),
             ("LOBBY_TASK_TITLE".to_string(), title.clone()),
             ("LOBBY_TASK_SPEC".to_string(), task["spec"].as_str().unwrap_or("").to_string()),
@@ -415,13 +420,15 @@ impl Worker {
             ("LOBBY_ROOM_CMD".to_string(), room_cmd),
             ("LOBBY_SAY_CMD".to_string(), say_cmd),
         ];
+        if !a.profile.is_empty() {
+            envs.push(("LOBBY_PROFILE".to_string(), a.profile.clone()));
+        }
         println!("[{}] #{tid} claimed: {title} (attempt {attempt})", self.bot);
 
         let exec = if !a.exec_cmd.is_empty() {
             run_shell(&a.exec_cmd, &wt, None, &envs, a.timeout)
         } else {
-            let mut args = vec!["chat".to_string(), "-q".to_string(), prompt.clone(), "-Q".to_string()];
-            args.extend(hermes_extra_args(&a.hermes_args));
+            let args = hermes_args(&a.profile, &prompt, &hermes_extra_args(&a.hermes_args));
             run_program(&a.hermes_bin, &args, &wt, None, &envs, a.timeout, false)
         };
         let proc_out = match exec {

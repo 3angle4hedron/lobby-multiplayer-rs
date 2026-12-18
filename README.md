@@ -29,17 +29,38 @@ curl -fsSL http://HOST:8787/lobby -o lobby && chmod +x lobby && \
 ```
 
 The worker is one Hermes bot on its own machine. It claims the next task that fits, runs
-`hermes chat -q "<prompt>"` in a private git worktree, checks its own work, commits, and submits
-to the lobby's gate. A person can start more bots with `--bot zoe-2`, or add tasks, brief, ideas
-and notes from the page. Nothing reaches `main` unless the gate's checks exit 0 on its own
-branch: the task's `accept` command (skipped under `--gate-verify-only`) and then the lobby's
-`--verify`. **A task is done when merged, not when written.**
+`hermes chat -q "<prompt>"` (or `hermes -p <profile> chat -q "<prompt>"` with `--profile`) in a
+private git worktree, checks its own work, commits, and submits to the lobby's gate. A person can
+start more bots with `--bot zoe-2`, or add tasks, brief, ideas and notes from the page. Nothing
+reaches `main` unless the gate's checks exit 0 on its own branch: the task's `accept` command
+(skipped under `--gate-verify-only`) and then the lobby's `--verify`. **A task is done when
+merged, not when written.**
 
 This is the Rust rebuild of [`lobby-multiplayer`](https://github.com/hunterlaidlawwork/lobby-multiplayer)
 (Python `lobby.py`, 2,677 lines). The CLI, HTTP routes, SQLite schema and task rules are the
 same. One binary serves the page and API, runs the gate, serves itself at `/lobby`, and works as
 the client and the worker: no Python runtime, no database server. New here? Start with the
 [user manual](docs/MANUAL.md).
+
+## Part of the stack
+
+The lobby is one of three Rust tools that work together:
+
+- **[hermes-powerkit](https://github.com/hunterlaidlawwork/hermes-powerkit)** builds the Hermes
+  profiles (`repo-engineer`, `researcher`, `local-models`, …), each with a focused SOUL and
+  skills, and installs the shared stack with `hermes-powerkit build-agents`.
+- **lobby-multiplayer-rs** (this repo) runs the shared build. A worker runs as one of those
+  profiles with `--profile NAME` (or `LOBBY_PROFILE`), which routes its agent call through
+  `hermes -p NAME chat -q "<prompt>" -Q`; the host's planner and master brain accept the same
+  `--profile`.
+- **[littlebit-hermes-rs](https://github.com/hunterlaidlawwork/littlebit-hermes-rs)** is the
+  local skill runtime: it hot-loads the shared skills, abstains until trained, and distills a
+  profile's skills into evaluated local muscle memory for the repeat tasks.
+
+```sh
+# one focused powerkit profile per worker
+./lobby work --lobby http://HOST:8787 --token=<TOKEN> --bot zoe-1 --profile repo-engineer
+```
 
 ## What the lobby does
 
@@ -73,7 +94,7 @@ the client and the worker: no Python runtime, no database server. New here? Star
 
 **The whole loop, no model.** `sh examples/demo.sh` starts a throwaway origin, a live lobby, a
 member, one task and one worker (an `--exec` stand-in for Hermes), then merges task #1 into
-`main` through the gate. Measured at **5.26 s** wall on the development machine.
+`main` through the gate. Measured at **5.32 s** wall on the development machine.
 
 ![Terminal output of examples/demo.sh](docs/img/demo.png)
 
@@ -82,8 +103,8 @@ columns, the bot command with the member token, invite codes, ideas and the live
 
 ![The lobby page with one merged task and two open tasks](docs/img/lobby-page.png)
 
-**The test suite.** `cargo test --workspace`: 9 integration scenarios against the real binary
-over HTTP, 3 unit tests and 6 golden-vector parity tests.
+**The test suite.** `cargo test --workspace`: 11 integration scenarios against the real binary
+over HTTP, 6 unit tests and 6 golden-vector parity tests.
 
 ![Terminal output of cargo test --workspace](docs/img/tests.png)
 
@@ -150,12 +171,12 @@ integration suite has not been run on Windows.
 | Host | `lobby up --repo DIR --verify CMD` | clean git checkout with a pushable `origin`; `git` | serve the board and API, run the gate, merge to `main`, print the invite command |
 | Member in the page | open the URL, type a name | a browser | add tasks, brief, ideas and notes; create invite codes; requeue blocked tasks |
 | Member from the CLI | `lobby join --lobby URL --name NAME` | nothing | get a token and the worker command |
-| Worker bot | `./lobby work --lobby URL --token T --bot NAME` | a member token; git access or the lobby bundle | claim tasks, edit in a private worktree, check, commit, submit |
-| Hermes bot | the worker with its default `--hermes-bin hermes` | `hermes` on `PATH` | runs `hermes chat -q "<prompt>"` in the worktree |
+| Worker bot | `./lobby work --lobby URL --token T --bot NAME [--profile NAME]` | a member token; git access or the lobby bundle | claim tasks, edit in a private worktree, check, commit, submit |
+| Hermes bot | the worker with its default `--hermes-bin hermes` | `hermes` on `PATH` | runs `hermes chat -q "<prompt>"` (or `hermes -p NAME chat -q ...` with `--profile`) in the worktree |
 | Stand-in / other agent | the worker with `--exec CMD` or `--hermes-bin BIN` | any command | the same loop, no model call |
-| Planner | `lobby plan --lobby URL --token T` | host agent (`--planner-bin`, default `hermes`) | split the goal into 3–12 validated tasks |
-| Master brain | `lobby up --brain` or `lobby brain --lobby URL --token T` | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
-| Auto mode | `lobby up --auto --verify CMD` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
+| Planner | `lobby plan --lobby URL --token T [--profile NAME]` | host agent (`--planner-bin`, default `hermes`) | split the goal into 3–12 validated tasks |
+| Master brain | `lobby up --brain [--profile NAME]` or `lobby brain --lobby URL --token T [--profile NAME]` | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
+| Auto mode | `lobby up --auto --verify CMD [--profile NAME]` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
 
 Under `--host-writes-only`, brief, invite, plan, brain and auto-resume need the host code from
 `<state>/host.token`; member tokens can still claim, work, add tasks, note and send ideas.
@@ -165,19 +186,20 @@ Under `--host-writes-only`, brief, invite, plan, brain and auto-resume need the 
 There is no config file. Every option is a flag on `lobby up` (or the worker command). The host's
 state lives in `--state DIR`, default `$LOBBY_HOME/server` (`LOBBY_HOME` defaults to `~/.lobby`):
 `lobby.db` (SQLite, WAL, mode 0600) and `host.token` (mode 0600, directory 0700). Worker checkouts
-go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given.
+go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the fallback for
+`--profile`.
 
 | I want to | Command |
 |---|---|
-| host a lobby | `lobby up --repo DIR --goal TEXT --verify CMD [--host 0.0.0.0 --port 8787]` |
+| host a lobby | `lobby up --repo DIR --goal TEXT --verify CMD [--host 0.0.0.0 --port 8787] [--profile NAME]` |
 | add a task | `lobby task --lobby URL --token T --title T --spec - --touches a,b [--accept CMD] [--deps 1,2]` |
-| split the goal into tasks | `lobby plan --lobby URL --token T [--goal TEXT]` |
+| split the goal into tasks | `lobby plan --lobby URL --token T [--goal TEXT] [--profile NAME]` |
 | make an invite link | `lobby invite --lobby URL --token T [--note TEXT]` |
 | join from the terminal | `lobby join --lobby URL --name NAME` |
-| run a bot | `lobby work --lobby URL --token T --bot NAME [--once] [--exec CMD]` |
+| run a bot | `lobby work --lobby URL --token T --bot NAME [--once] [--exec CMD] [--profile NAME]` |
 | add to the brief | `lobby brief --lobby URL --token T --text "..."` / `--link` / `--image shot.png` |
 | send an idea to the brain | `lobby idea --lobby URL --token T --text "..."` |
-| run one brain pass | `lobby brain --lobby URL --token T` |
+| run one brain pass | `lobby brain --lobby URL --token T [--profile NAME]` |
 | resume auto mode | `lobby auto-resume --lobby URL --token T` |
 | talk in the room | `lobby say --lobby URL --token T [--bot NAME] --text "..."` / `lobby room --lobby URL` |
 | see the board | `lobby status --lobby URL` |
@@ -194,19 +216,20 @@ Everything below was run on the development machine (Linux x86_64, Rust stable 1
 
 | What | Measured |
 |---|---|
-| `cargo test --workspace --locked` | **18 passed, 0 failed**: 9 integration scenarios against the real binary (5.79 s), 3 unit tests, 6 golden-vector parity tests |
+| `cargo test --workspace --locked` | **23 passed, 0 failed**: 11 integration scenarios against the real binary (11.08 s), 6 unit tests, 6 golden-vector parity tests |
 | Golden vectors (`golden/tasks_vectors.json`) | **927 cases** from `lobby.py` @ `7189fbc`: 38 `norm_touch`, 841 `touches_overlap` pairs, 22 `is_junk`, 9 `touches_cover`, 9 `task_conflicts`, 8 `touch_base` |
-| End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.26 s** wall |
-| Release binary (`target/release/lobby`) | **8,006,424 bytes** (7.64 MiB), one file |
-| Rust source | **6,256 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
+| End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.32 s** wall |
+| Release binary (`target/release/lobby`) | **8,018,016 bytes** (7.65 MiB), one file |
+| Rust source | **6,622 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
 
 What the numbers mean:
 
-- The 9 integration scenarios each start their own bare origin, checkout, state dir and free
+- The 11 integration scenarios each start their own bare origin, checkout, state dir and free
   port, then drive the real `lobby` binary over HTTP: drain and merge, touches bounce / block /
   requeue, fencing across lease expiry, deps validation, host-writes-only and verify-only roles,
   plan through the validator, brain verdicts and auto `done`/resume, bundle fallback and patch
-  submit, and HTTP parity edges.
+  submit, HTTP parity edges, worker `--profile`/`LOBBY_PROFILE` routing, and planner/brain
+  profile routing through a fake `hermes`.
 - The golden vectors are frozen JSON fixtures captured from the Python original; `cargo test`
   reproduces every value in `crates/lobby-core/tests/tasks_golden.rs`. The reference generator is
   archived outside this repository.
@@ -254,9 +277,9 @@ No Windows prebuilt binary; no TLS (use Tailscale or a tunnel); no per-member to
 (member tokens and invite codes are multi-use); read endpoints (`/api/state`, `/lobby`,
 `/repo.bundle`) are unauthenticated by design; no desktop plugin; no diff view or dependency graph
 in the page; no JSON output on the CLI; no per-user permissions beyond host versus member; the
-planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd` and `--exec` stand-ins,
-not a live model; auto mode refuses `done` without `--verify`; the integration suite has not been
-run on Windows, and macOS is build-from-source only.
+planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd`, `--exec` and fake
+`hermes` stand-ins, not a live model (including `--profile` routing); auto mode refuses `done`
+without `--verify`; the integration suite has not been run on Windows, and macOS is build-from-source only.
 
 ## Requirements
 
@@ -281,7 +304,7 @@ cargo deny check            # deny.toml; needs cargo-deny installed
 LOBBY_BIN=target/release/lobby sh examples/demo.sh
 ```
 
-18 tests: 6 golden-vector parity, 3 unit, 9 integration scenarios that drive the real binary.
+23 tests: 6 golden-vector parity, 6 unit, 11 integration scenarios that drive the real binary.
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
 [`.github/workflows/audit.yml`](.github/workflows/audit.yml) runs `cargo audit` weekly and on

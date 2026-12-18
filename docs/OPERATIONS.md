@@ -27,6 +27,8 @@ lobby up --repo /path/to/clean/checkout \
 
 - The checkout must be clean and have a pushable `origin` (or pass `--repo-url`).
 - `--verify` is re-run on every candidate branch before merge and should pass on the seed.
+- `--profile NAME` (or `LOBBY_PROFILE`) runs the planner and master brain through that Hermes
+  profile (`hermes -p NAME chat -q ...`), e.g. a `researcher` profile on the host.
 - State lives under `--state` (default `$LOBBY_HOME/server`, `$LOBBY_HOME` default `~/.lobby`).
   It contains `lobby.db` and `host.token`; both are 0600 and the directory is 0700. Back it up
   as a directory; do not share `host.token`.
@@ -46,7 +48,9 @@ curl -fsSL http://HOST:8787/lobby -o lobby && chmod +x lobby && \
 The worker clones the repo published in the lobby state; if that clone or `ls-remote` fails it
 falls back to `GET /repo.bundle` and submits a git patch instead of pushing a branch. A worker
 exits code 3 after `--lost-after` consecutive failed claims (default 5); `--once` claims at most
-one task.
+one task. Add `--profile NAME` (or `LOBBY_PROFILE`) to run that worker as one hermes-powerkit
+profile, for example `--profile repo-engineer`; Hermes is called as
+`hermes -p NAME chat -q "<prompt>" -Q`.
 
 ## Public link checklist
 

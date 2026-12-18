@@ -3,6 +3,7 @@
 //! plus the two server threads (`integrator_loop`, `brain_loop`).
 
 use lobby_core::proc::{run_program, run_shell};
+use lobby_core::profile::hermes_args;
 use lobby_core::App;
 use lobby_gate::{agent_worktree, agent_worktree_cleanup, git, integrate, tail, verify_main};
 use serde_json::{json, Map, Value as Json};
@@ -209,7 +210,22 @@ fn files_list(app: &App, limit: usize) -> Vec<String> {
     git(&["ls-files"], &app.cfg.repo).stdout.lines().take(limit).map(|s| s.to_string()).collect()
 }
 
+fn pick_profile(configured: &str, profile_override: &str) -> String {
+    let o = profile_override.trim();
+    if o.is_empty() {
+        configured.trim().to_string()
+    } else {
+        o.to_string()
+    }
+}
+
 pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
+    run_planner_as(app, goal, "")
+}
+
+/// Planner pass with an optional per-request profile override (empty falls back to the
+/// lobby's configured `planner_profile`).
+pub fn run_planner_as(app: &App, goal: &str, profile_override: &str) -> (Option<Vec<Json>>, String) {
     let files = files_list(app, 400);
     let existing: Vec<String> = app
         .store
@@ -255,15 +271,8 @@ pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
     let res = if !app.cfg.planner_cmd.is_empty() {
         run_shell(&app.cfg.planner_cmd, &cwd, Some(&prompt), &envs, timeout)
     } else {
-        run_program(
-            &app.cfg.planner_bin,
-            &["chat".into(), "-q".into(), prompt.clone(), "-Q".into()],
-            &cwd,
-            None,
-            &envs,
-            timeout,
-            false,
-        )
+        let profile = pick_profile(&app.cfg.planner_profile, profile_override);
+        run_program(&app.cfg.planner_bin, &hermes_args(&profile, &prompt, &[]), &cwd, None, &envs, timeout, false)
     };
     agent_worktree_cleanup(app, &root, &cwd, had);
 
@@ -481,20 +490,12 @@ fn brain_inputs(app: &App) -> BrainInputs {
 }
 
 /// Run the host's agent (or a test command) in a throwaway worktree; return (stdout, err).
-fn run_agent(app: &App, prompt: &str, cmd: &str, bin: &str, timeout: u64) -> (Option<String>, String) {
+fn run_agent(app: &App, prompt: &str, cmd: &str, bin: &str, timeout: u64, profile: &str) -> (Option<String>, String) {
     let (root, cwd, had) = agent_worktree(app, "lobby-brain-");
     let res = if !cmd.is_empty() {
         run_shell(cmd, &cwd, Some(prompt), &[], timeout)
     } else {
-        run_program(
-            bin,
-            &["chat".into(), "-q".into(), prompt.to_string(), "-Q".into()],
-            &cwd,
-            None,
-            &[],
-            timeout,
-            false,
-        )
+        run_program(bin, &hermes_args(profile, prompt, &[]), &cwd, None, &[], timeout, false)
     };
     agent_worktree_cleanup(app, &root, &cwd, had);
     match res {
@@ -517,6 +518,12 @@ fn meta_i64(app: &App, key: &str) -> i64 {
 
 /// One master-brain pass: judge waiting ideas, propose tasks. (result, error).
 pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
+    run_brain_as(app, force, "")
+}
+
+/// Brain pass with an optional per-request profile override (empty falls back to the
+/// lobby's configured `brain_profile`).
+pub fn run_brain_as(app: &App, force: bool, profile_override: &str) -> (Option<Json>, String) {
     let inp = brain_inputs(app);
     let auto = inp.auto_ready && inp.ideas.is_empty() && inp.merged.is_empty();
     if inp.ideas.is_empty() && inp.merged.is_empty() && !force && !auto {
@@ -553,7 +560,8 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
             ("@@AUTO@@", if auto { AUTO_BLOCK } else { "" }),
         ],
     );
-    let (out, err) = run_agent(app, &prompt, &app.cfg.brain_cmd, &app.cfg.brain_bin, app.cfg.plan_timeout);
+    let profile = pick_profile(&app.cfg.brain_profile, profile_override);
+    let (out, err) = run_agent(app, &prompt, &app.cfg.brain_cmd, &app.cfg.brain_bin, app.cfg.plan_timeout, &profile);
     if !err.is_empty() {
         return (None, err);
     }

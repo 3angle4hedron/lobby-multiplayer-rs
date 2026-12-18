@@ -94,6 +94,10 @@ impl Drop for Lobby {
 }
 
 pub fn start_lobby(root: &Path, checkout: &Path, extra: &[&str]) -> Lobby {
+    start_lobby_env(root, checkout, extra, &[])
+}
+
+pub fn start_lobby_env(root: &Path, checkout: &Path, extra: &[&str], envs: &[(&str, &str)]) -> Lobby {
     let port = free_port();
     let state = root.join("state");
     let log = root.join("up.log");
@@ -111,8 +115,12 @@ pub fn start_lobby(root: &Path, checkout: &Path, extra: &[&str]) -> Lobby {
     ])
     .args(extra)
     .env("LOBBY_HOME", root.join("home"))
+    .env_remove("LOBBY_PROFILE")
     .stdout(Stdio::from(logf))
     .stderr(Stdio::from(logf2));
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
     let child = cmd.spawn().expect("spawn lobby up");
     let base = format!("http://127.0.0.1:{port}");
     let lobby = Lobby { child, base, state, log };
@@ -123,12 +131,18 @@ pub fn start_lobby(root: &Path, checkout: &Path, extra: &[&str]) -> Lobby {
 
 /// Run a `lobby` CLI subcommand with LOBBY_HOME under `root`.
 pub fn cli(root: &Path, args: &[&str]) -> Output {
-    Command::new(bin())
-        .args(args)
-        .env("LOBBY_HOME", root.join("home"))
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .expect("lobby cli")
+    cli_env(root, args, &[])
+}
+
+/// Run a `lobby` CLI subcommand with explicit environment additions and no inherited
+/// `LOBBY_PROFILE`.
+pub fn cli_env(root: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
+    let mut cmd = Command::new(bin());
+    cmd.args(args).env("LOBBY_HOME", root.join("home")).env("GIT_TERMINAL_PROMPT", "0").env_remove("LOBBY_PROFILE");
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    cmd.output().expect("lobby cli")
 }
 
 pub fn cli_ok(root: &Path, args: &[&str]) -> String {
@@ -232,6 +246,11 @@ pub fn task(base: &str, id: i64) -> Json {
 
 /// Run a worker for one task; returns its exit status.
 pub fn work_once(root: &Path, base: &str, token: &str, bot: &str, extra: &[&str]) -> Output {
+    work_once_env(root, base, token, bot, extra, &[])
+}
+
+/// Run a worker for one task with explicit environment additions.
+pub fn work_once_env(root: &Path, base: &str, token: &str, bot: &str, extra: &[&str], envs: &[(&str, &str)]) -> Output {
     let dir = root.join(format!("w-{bot}"));
     let mut args: Vec<String> = vec![
         "work".into(),
@@ -249,7 +268,7 @@ pub fn work_once(root: &Path, base: &str, token: &str, bot: &str, extra: &[&str]
     ];
     args.extend(extra.iter().map(|s| s.to_string()));
     let argrefs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    cli(root, &argrefs)
+    cli_env(root, &argrefs, envs)
 }
 
 /// A stub command that reads the prompt on stdin and prints `reply` on stdout.

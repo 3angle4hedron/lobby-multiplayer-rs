@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Hermes profile support: `--profile NAME` on `lobby work` routes the executor through
+  `hermes -p NAME chat -q "<prompt>" -Q`; `--profile` on `lobby up` does the same for the planner
+  and master brain (including `--auto`), and `lobby plan` / `lobby brain` / `POST /api/plan` /
+  `POST /api/brain` accept a per-call `profile` override. `LOBBY_PROFILE` is the environment
+  fallback everywhere; invalid profile names exit 2 (or return 400 on the API); the worker also
+  exports `LOBBY_PROFILE` to the executor.
+- Tests: 3 unit tests for profile resolution/argv and 2 integration scenarios with fake `hermes`
+  shells covering the worker flag, env fallback, planner/brain routing, per-pass override and
+  invalid-name refusal (23 tests total).
+- Docs: "Part of the stack" section linking hermes-powerkit and littlebit-hermes-rs, plus
+  `--profile` in README, MANUAL, API and OPERATIONS.
+
 ## 0.1.0 (18 Dec 2026)
 
 First Rust rebuild of `lobby-multiplayer` (Python `lobby.py` @ `7189fbc`).

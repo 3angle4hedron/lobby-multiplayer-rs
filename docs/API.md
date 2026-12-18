@@ -10,16 +10,16 @@ lobby up            --repo DIR [--repo-url URL] [--goal TEXT] [--verify CMD]
                     [--host-writes-only]
                     [--planner-bin hermes] [--planner-cmd CMD] [--plan-timeout 600]
                     [--brain] [--brain-cmd CMD] [--brain-bin hermes]
-                    [--brain-interval 20] [--auto]
+                    [--profile NAME] [--brain-interval 20] [--auto]
                     [--auto-resume-rounds 1] [--auto-rounds 8]
 lobby join          --lobby URL --name NAME
 lobby task          --lobby URL --token T --title T [--spec TEXT|-] [--spec-file FILE]
                     [--touches a,b] [--accept CMD] [--deps 1,2] [--priority N]
-lobby plan          --lobby URL --token T [--goal TEXT]
+lobby plan          --lobby URL --token T [--goal TEXT] [--profile NAME]
 lobby invite        --lobby URL --token T [--note TEXT]
 lobby brief         --lobby URL --token T [--text TEXT|-] [--link] [--image FILE]
 lobby idea          --lobby URL --token T [--text TEXT|-]
-lobby brain         --lobby URL --token T
+lobby brain         --lobby URL --token T [--profile NAME]
 lobby auto-resume   --lobby URL --token T
 lobby note          --lobby URL --token T --text TEXT
 lobby say           --lobby URL --token T --text TEXT|- [--bot NAME]
@@ -29,13 +29,20 @@ lobby status        --lobby URL
 lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--repo-url URL] [--dir DIR] [--poll 2.0] [--lost-after 5]
                     [--once] [--max-tasks 0] [--timeout 900]
-                    [--hermes-bin hermes] [--hermes-args ARGS]
+                    [--hermes-bin hermes] [--hermes-args ARGS] [--profile NAME]
                     [--exec CMD] [--no-local-check]
 ```
 
+`--profile NAME` routes Hermes calls through `hermes -p NAME chat -q "<prompt>" -Q`; the
+`LOBBY_PROFILE` environment variable is the fallback. On `up` it applies to the planner and the
+master brain; on `work` it applies to that worker's executor; on `plan` and `brain` it overrides
+the profile for that one request. Invalid names exit 2 on the CLI and return 400 on
+`/api/plan` / `/api/brain`.
+
 Environment: `LOBBY_HOME` (default `~/.lobby`) holds the default server state dir
-(`$LOBBY_HOME/server`) and worker checkouts (`$LOBBY_HOME/work/<slug>`). Git subprocesses run
-with `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS=/bin/true`.
+(`$LOBBY_HOME/server`) and worker checkouts (`$LOBBY_HOME/work/<slug>`). `LOBBY_PROFILE` is the
+fallback Hermes profile. Git subprocesses run with `GIT_TERMINAL_PROMPT=0` and
+`GIT_ASKPASS=/bin/true`.
 
 ## HTTP API
 
@@ -72,13 +79,13 @@ skips tasks with unmerged deps or conflicting touches, and fences the claim with
 | `/api/fail` | member | `{"task","bot","claim","reason"?}`; fences, rejects (attempt+1; block at max attempts) → `{ok}` |
 | `/api/requeue` | member | `{"task"}`; only `blocked` (409 otherwise), resets attempts=0, bumps claim_seq, emits `task.requeued` |
 | `/api/task` | member | `{"title","spec","accept","touches","deps","priority"}`; touches string/array/absent → normalised list or `["*"]`; invalid → 400 |
-| `/api/plan` | member (+host under `--host-writes-only`) | `{"goal"?}`; 400 no goal, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
+| `/api/plan` | member (+host under `--host-writes-only`) | `{"goal"?, "profile"?}`; invalid profile 400, no goal 400, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
 | `/api/note` | member | `{"text","bot"?}`; author from bot (trimmed ≤60) or member; `host` reserved for host (403) |
 | `/api/invite` | member (+host under host-writes-only) | `{"note"?}` → `{code, link:"/i/<code>", uses:0}` |
 | `/api/invite/redeem` | none | `{"code","name"?}`; normalises code; default name `guest-<3>`; 404 unknown/revoked; returns same shape as join |
 | `/api/brief` | member (+host under host-writes-only) | text/link `{kind:"text"|"link", body}` or image `{kind:"image", data_url:"data:image/<type>;base64,<b64>", body?}`; image types png/jpeg/jpg/gif/webp only, ≤4 MB decoded, empty base64 rejected; emits `brief.added` |
 | `/api/idea` | member | `{"text"}` → `{id, state:"pending"}`; emits `idea.created` (wakes brain) |
-| `/api/brain` | member (+host under host-writes-only) | runs one forced pass; 409 if already thinking; 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
+| `/api/brain` | member (+host under host-writes-only) | `{"profile"?}`; invalid profile 400, runs one forced pass, 409 if already thinking, 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
 | `/api/auto/resume` | member (+host under host-writes-only) | requires `--auto` (409) and a non-running state (409 otherwise); clears state/streak, adds `--auto-resume-rounds` to budget, sets `auto_chat_floor`, emits `auto.resumed`, wakes brain |
 
 Other methods return 405.

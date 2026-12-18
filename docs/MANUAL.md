@@ -137,6 +137,7 @@ Options:
 | `--brain` | off | run the master brain loop |
 | `--brain-bin BIN` | `hermes` | agent CLI the brain calls |
 | `--brain-cmd CMD` | empty | test hook: shell command, prompt on stdin, JSON on stdout |
+| `--profile NAME` | empty | Hermes profile for the planner and master brain: `hermes -p NAME chat -q ...`; `LOBBY_PROFILE` fallback |
 | `--brain-interval SECS` | `20` | brain loop period; ideas and merges also wake it |
 | `--auto` | off | the brain proposes the next tasks when the board runs dry |
 | `--auto-rounds N` | `8` | max auto-fed brain passes before auto pauses |
@@ -192,7 +193,8 @@ A worker runs as one bot id (`--bot`). It loops:
    given, it overrides the lobby's URL.
 3. Polls `GET /api/claim?bot=<bot>`. A claim is atomic and carries a `claim_seq` fence token.
 4. Creates a private git worktree and branch `lobby/<task>-<bot>-a<attempt>` and runs the
-   executor: `hermes chat -q "<prompt>" -Q` (`--hermes-bin`, extra flags via `--hermes-args`) or
+   executor: `hermes chat -q "<prompt>" -Q` (`--hermes-bin`, extra flags via `--hermes-args`), or
+   `hermes -p <profile> chat -q "<prompt>" -Q` when `--profile` (or `LOBBY_PROFILE`) is set, or
    your own command with `--exec CMD`. A heartbeat keeps the claim alive.
 5. Fails the task if the executor exits non-zero, times out, or changed no files.
 6. Unless `--no-local-check`, runs the task's `accept` (or the lobby `verify`) in the worktree.
@@ -219,14 +221,23 @@ Worker flags:
 | `--timeout SECS` | `900` | allowed for one task turn |
 | `--hermes-bin BIN` | `hermes` | executor binary |
 | `--hermes-args ARGS` | empty | extra args for `hermes chat -q ...` |
+| `--profile NAME` | empty | Hermes profile for the executor: `hermes -p NAME chat -q ...`; `LOBBY_PROFILE` fallback |
 | `--exec CMD` | empty | shell command instead of Hermes (test hook); env vars below are set |
 | `--no-local-check` | off | skip the worker-side accept check; the gate still runs it |
 
+Run a worker as one of hermes-powerkit's focused profiles by passing `--profile NAME` (for
+example `lobby work ... --profile repo-engineer`). Hermes gets the global `-p NAME` flag before
+the subcommand: `hermes -p repo-engineer chat -q "<prompt>" -Q`. `--profile` wins over the
+`LOBBY_PROFILE` environment fallback. Names may use letters, digits, `-`, `_` and `.`, and must
+not start with `-`; an invalid name exits 2 before the worker contacts the lobby. The profile is
+also exported to the executor as `LOBBY_PROFILE`.
+
 The executor runs in the worktree with `LOBBY_TASK_ID`, `LOBBY_TASK_TITLE`, `LOBBY_TASK_SPEC`,
 `LOBBY_TASK_TOUCHES`, `LOBBY_TASK_ACCEPT`, `LOBBY_WORKDIR`, `LOBBY_ATTEMPT`, `LOBBY_BOT`,
-`LOBBY_ROOM_CMD` and `LOBBY_SAY_CMD` set. The prompt gives the bot its task, spec, touches,
-accept command, the previous error (if this is a retry), and the room-chat commands. The worker
-keeps a copy of its own `lobby` binary at the worker root so those helper commands work.
+`LOBBY_ROOM_CMD`, `LOBBY_SAY_CMD` and (when a profile is set) `LOBBY_PROFILE`. The prompt gives
+the bot its task, spec, touches, accept command, the previous error (if this is a retry), and
+the room-chat commands. The worker keeps a copy of its own `lobby` binary at the worker root so
+those helper commands work.
 
 Add more bots by starting the same command with another `--bot` name (`--bot zoe-2`); they can
 share one token.
@@ -293,16 +304,23 @@ for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` 
 
 ## 8. Planner, master brain and auto mode
 
-- **Planner.** `lobby plan --lobby URL --token T [--goal TEXT]` asks the host's agent
-  (`--planner-bin`, default `hermes`; `--planner-cmd` is a test hook: prompt on stdin, JSON on
-  stdout) to split the goal into 3–12 tasks. The result goes through the same validator as
-  `lobby task`; invalid proposals are reported as `skipped: ...`. Only one plan runs at a time
-  (another call gets 409 while planning). It needs the host token under `--host-writes-only`.
-- **Master brain.** `lobby up --brain` starts the brain loop (every `--brain-interval` seconds,
-  and at once when an idea is posted or a task merges). One pass judges pending ideas (worth it
-  / not worth it, with a reason), adds tasks and wires newly merged pieces in. `lobby brain
-  --lobby URL --token T` runs one pass on demand; `POST /api/brain` is the same. Only one pass
-  runs at a time (409).
+- **Planner.** `lobby plan --lobby URL --token T [--goal TEXT] [--profile NAME]` asks the host's
+  agent (`--planner-bin`, default `hermes`; `--planner-cmd` is a test hook: prompt on stdin, JSON
+  on stdout) to split the goal into 3–12 tasks. `--profile` sets the lobby's profile when passed
+  to `lobby up`, and overrides it for one plan pass when passed to `lobby plan`. The result goes
+  through the same validator as `lobby task`; invalid proposals are reported as `skipped: ...`.
+  Only one plan runs at a time (another call gets 409 while planning). It needs the host token
+  under `--host-writes-only`.
+- **Master brain.** `lobby up --brain [--profile NAME]` starts the brain loop (every
+  `--brain-interval` seconds, and at once when an idea is posted or a task merges). One pass
+  judges pending ideas (worth it / not worth it, with a reason), adds tasks and wires newly
+  merged pieces in. `lobby brain --lobby URL --token «redacted-secret» [--profile NAME]` runs one pass on
+  demand; `POST /api/brain` is the same, with an optional `{"profile": "..."}` override. Only one
+  pass runs at a time (409).
+- **Hermes profiles.** `--profile NAME` on `lobby up` routes both the planner and the master
+  brain through `hermes -p NAME chat -q ...`; `LOBBY_PROFILE` is the fallback when no flag is
+  given. Workers take the same flag independently, so one lobby can mix profiles (a
+  `repo-engineer` worker, a `researcher` brain, and so on).
 - **Auto mode.** `lobby up --auto --verify CMD` lets the brain propose the next tasks when the
   board runs dry (no open, claimed, submitted or blocked tasks; no waiting idea; nothing newly
   merged). The brain can answer with new tasks or `{"done": true, "summary": "..."}`. `done` is
@@ -321,16 +339,16 @@ lobby up            --repo DIR [--repo-url URL] [--goal TEXT] [--verify CMD]
                     [--host-writes-only]
                     [--planner-bin hermes] [--planner-cmd CMD] [--plan-timeout 600]
                     [--brain] [--brain-cmd CMD] [--brain-bin hermes]
-                    [--brain-interval 20] [--auto]
+                    [--profile NAME] [--brain-interval 20] [--auto]
                     [--auto-resume-rounds 1] [--auto-rounds 8]
 lobby join          --lobby URL --name NAME
 lobby task          --lobby URL --token T --title T [--spec TEXT|-] [--spec-file FILE]
                     [--touches a,b] [--accept CMD] [--deps 1,2] [--priority N]
-lobby plan          --lobby URL --token T [--goal TEXT]
+lobby plan          --lobby URL --token T [--goal TEXT] [--profile NAME]
 lobby invite        --lobby URL --token T [--note TEXT]
 lobby brief         --lobby URL --token T [--text TEXT|-] [--link] [--image FILE]
 lobby idea          --lobby URL --token T [--text TEXT|-]
-lobby brain         --lobby URL --token T
+lobby brain         --lobby URL --token T [--profile NAME]
 lobby auto-resume   --lobby URL --token T
 lobby note          --lobby URL --token T --text TEXT
 lobby say           --lobby URL --token T --text TEXT|- [--bot NAME]
@@ -340,7 +358,7 @@ lobby status        --lobby URL
 lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--repo-url URL] [--dir DIR] [--poll 2.0] [--lost-after 5]
                     [--once] [--max-tasks 0] [--timeout 900]
-                    [--hermes-bin hermes] [--hermes-args ARGS]
+                    [--hermes-bin hermes] [--hermes-args ARGS] [--profile NAME]
                     [--exec CMD] [--no-local-check]
 ```
 
@@ -397,13 +415,13 @@ skips tasks with unmerged deps or conflicting touches, and bumps `claim_seq`:
 | `/api/fail` | member | `{"task","bot","claim","reason"?}`; fences, rejects (attempts+1; blocks at max) → `{ok}` |
 | `/api/requeue` | member | `{"task"}`; only a `blocked` task (409 otherwise); resets attempts to 0, bumps `claim_seq`, emits `task.requeued` |
 | `/api/task` | member | `{"title","spec","accept","touches","deps","priority"}`; touches string, array or absent → normalised list or `["*"]`; invalid → 400 |
-| `/api/plan` | member (host under `--host-writes-only`) | `{"goal"?}`; 400 no goal, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
+| `/api/plan` | member (host under `--host-writes-only`) | `{"goal"?, "profile"?}`; invalid profile 400, no goal 400, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
 | `/api/note` | member | `{"text","bot"?}`; author from bot (trimmed, ≤60) or member; `host` is reserved for the host (403) |
 | `/api/invite` | member (host under `--host-writes-only`) | `{"note"?}` → `{code, link:"/i/<code>", uses:0}` |
 | `/api/invite/redeem` | none | `{"code","name"?}`; code normalised; default name `guest-<3>`; 404 unknown/revoked; same shape as join |
 | `/api/brief` | member (host under `--host-writes-only`) | `{kind:"text"\|"link", body}` or `{kind:"image", data_url:"data:image/<type>;base64,<b64>", body?}`; png/jpeg/jpg/gif/webp only, ≤4 MB decoded, empty base64 rejected; emits `brief.added` |
 | `/api/idea` | member | `{"text"}` → `{id, state:"pending"}`; emits `idea.created` (wakes the brain) |
-| `/api/brain` | member (host under `--host-writes-only`) | one forced pass; 409 if already thinking; 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
+| `/api/brain` | member (host under `--host-writes-only`) | `{"profile"?}`; invalid profile 400, one forced pass, 409 if already thinking, 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
 | `/api/auto/resume` | member (host under `--host-writes-only`) | requires `--auto` and a non-running state (409); clears state and streak, adds `--auto-resume-rounds` to the budget, sets `auto_chat_floor`, emits `auto.resumed`, wakes the brain |
 
 Event kinds: `lobby.opened`, `member.joined`, `bot.joined`, `task.created`, `task.claimed`,
@@ -421,11 +439,11 @@ Event kinds: `lobby.opened`, `member.joined`, `bot.joined`, `task.created`, `tas
 | Worker checkouts | `--dir DIR`, default `$LOBBY_HOME/work/<slug>`; contains `repo/`, `wt/` and a copy of the worker's `lobby` binary |
 | Brief images | stored in SQLite; served at `/api/brief/<id>/raw` |
 
-There is no config file: every option is a flag on `lobby up` (or the worker command). `LOBBY_HOME`
-is the only environment variable the binary reads; `PREFIX` and `SKILLS_DIR` are read by the
-install scripts. Git subprocesses run with `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS=/bin/true`,
-so they never sit waiting for a password. Startup migrates older task tables by adding `patch`
-and `claim_seq` columns.
+There is no config file: every option is a flag on `lobby up` (or the worker command).
+`LOBBY_HOME` and `LOBBY_PROFILE` are the environment variables the binary reads; `PREFIX` and
+`SKILLS_DIR` are read by the install scripts. Git subprocesses run with
+`GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS=/bin/true`, so they never sit waiting for a password.
+Startup migrates older task tables by adding `patch` and `claim_seq` columns.
 
 ## 12. Exit codes
 
@@ -433,7 +451,7 @@ and `claim_seq` columns.
 |---|---|---|
 | `0` | all commands | success (the client got 200; the worker finished `--once` / `--max-tasks`; the server exited normally) |
 | `1` | client commands, `up`, `work` | the request failed (the error goes to stderr); for `up`, a server error; for `work`, `bot register failed` |
-| `2` | `up`, `work`, argument parsing | `up` startup checks: `--host-writes-only` / `--gate-verify-only` / `--auto` without `--verify`, bad or dirty `--repo`, no origin and no `--repo-url`, state dir or DB open error. `work`: the lobby published no `repo_url`, clone timed out or failed, bundle clone failed. Clap also exits 2 on a usage error |
+| `2` | `up`, `work`, argument parsing | `up` startup checks: `--host-writes-only` / `--gate-verify-only` / `--auto` without `--verify`, bad or dirty `--repo`, no origin and no `--repo-url`, state dir or DB open error, invalid `--profile` name. `work`: the lobby published no `repo_url`, clone timed out or failed, bundle clone failed, invalid `--profile` name. Clap also exits 2 on a usage error |
 | `3` | `work` | the lobby was unreachable for `--lost-after` claims in a row (default 5) |
 
 ## 13. Troubleshooting
@@ -447,6 +465,11 @@ Commit or stash, then start it again. The gate merges into this checkout, so it 
 **`[lobby] WARNING: --verify does NOT pass on the seed yet`** — the gate re-runs `--verify` on
 every merge, so nothing can merge until the repo passes it, and auto mode can bounce tasks
 forever. Make `--verify` incremental: it must pass on the seed and on every intermediate state.
+
+**`lobby: invalid profile name`** — profile names are short slugs: letters, digits, `-`, `_` and
+`.`, no leading `-` and no spaces. Check the real names with `hermes profile list` and that
+`hermes -p NAME chat` works on that machine. With no `--profile` and no `LOBBY_PROFILE`, the
+lobby runs plain `hermes chat -q ...` on the default profile.
 
 **A worker says `clone failed` then `cloned the lobby bundle instead (patch submit)`** — that is
 the designed fallback: the worker has no git access to `origin`, so it reads `main` from
