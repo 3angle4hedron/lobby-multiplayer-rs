@@ -1,0 +1,9 @@
+[package]
+name = "lobby-core"
+description = "Rust rebuild of lobby-multiplayer (lobby.py): task touch rules, claims, gate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+serde_json = "1"

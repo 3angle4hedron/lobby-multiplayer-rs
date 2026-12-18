@@ -1,0 +1,4691 @@
+{
+ "source": "/home/hunter/projects/lobby-multiplayer/skills/lobby-multiplayer/scripts/lobby.py",
+ "lobby_sha": "7189fbc4a498fad5b543907f186b1c96652f0651",
+ "norm_touch": [
+  {
+   "in": "",
+   "out": "*"
+  },
+  {
+   "in": ".",
+   "out": "*"
+  },
+  {
+   "in": "./",
+   "out": "*"
+  },
+  {
+   "in": "/",
+   "out": "*"
+  },
+  {
+   "in": "*",
+   "out": "*"
+  },
+  {
+   "in": "**",
+   "out": "**"
+  },
+  {
+   "in": "?",
+   "out": "?"
+  },
+  {
+   "in": "[a]",
+   "out": "[a]"
+  },
+  {
+   "in": "src/a.py",
+   "out": "src/a.py"
+  },
+  {
+   "in": "./src//a.py",
+   "out": "src/a.py"
+  },
+  {
+   "in": "src/./a.py",
+   "out": "src/a.py"
+  },
+  {
+   "in": "src/x/../a.py",
+   "out": "src/a.py"
+  },
+  {
+   "in": "../a.py",
+   "out": "../a.py"
+  },
+  {
+   "in": "../../x",
+   "out": "../../x"
+  },
+  {
+   "in": "/abs/path.py",
+   "out": "/abs/path.py"
+  },
+  {
+   "in": "//double/x",
+   "out": "//double/x"
+  },
+  {
+   "in": "///triple/x",
+   "out": "/triple/x"
+  },
+  {
+   "in": "src/",
+   "out": "src/"
+  },
+  {
+   "in": "src//",
+   "out": "src/"
+  },
+  {
+   "in": "src/a/",
+   "out": "src/a/"
+  },
+  {
+   "in": "src/*.py",
+   "out": "src/*.py"
+  },
+  {
+   "in": "src/**/*.rs",
+   "out": "src/**/*.rs"
+  },
+  {
+   "in": "a\\b\\c.py",
+   "out": "a/b/c.py"
+  },
+  {
+   "in": "a\\b\\*.py",
+   "out": "a/b/*.py"
+  },
+  {
+   "in": " src/a.py ",
+   "out": "src/a.py"
+  },
+  {
+   "in": "src/./",
+   "out": "src/"
+  },
+  {
+   "in": "src/../",
+   "out": ""
+  },
+  {
+   "in": "src/x/../../a",
+   "out": "a"
+  },
+  {
+   "in": "src/.../a",
+   "out": "src/.../a"
+  },
+  {
+   "in": "SRC/A.PY",
+   "out": "SRC/A.PY"
+  },
+  {
+   "in": "docs/my file.md",
+   "out": "docs/my file.md"
+  },
+  {
+   "in": "docs/a[0-9].txt",
+   "out": "docs/a[0-9].txt"
+  },
+  {
+   "in": "docs/a?b",
+   "out": "docs/a?b"
+  },
+  {
+   "in": "src/a*b/c.py",
+   "out": "src/a*b/c.py"
+  },
+  {
+   "in": "..",
+   "out": ".."
+  },
+  {
+   "in": "a/..",
+   "out": ""
+  },
+  {
+   "in": "x/y/z/../../w.py",
+   "out": "x/w.py"
+  },
+  {
+   "in": "C:/win/path.py",
+   "out": "C:/win/path.py"
+  }
+ ],
+ "touches_overlap": [
+  {
+   "a": "src/a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "src/b.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/b.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/*.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/**",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/**",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "docs/a.md",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "docs/*.md",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "../outside",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "/abs/path.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "x",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "x/y",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "x/y/z",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "a/b/c.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "a/*/c.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "a/b/*.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "docs/a?.md",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "*",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "docs/a.md",
+   "b": "docs/a.md",
+   "out": true
+  },
+  {
+   "a": "docs/a.md",
+   "b": "docs/*.md",
+   "out": true
+  },
+  {
+   "a": "docs/a.md",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/a.md",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "docs/*.md",
+   "b": "docs/a.md",
+   "out": true
+  },
+  {
+   "a": "docs/*.md",
+   "b": "docs/*.md",
+   "out": true
+  },
+  {
+   "a": "docs/*.md",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "docs/a?.md",
+   "out": true
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/*.md",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "../outside",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "../outside",
+   "out": true
+  },
+  {
+   "a": "../outside",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "../outside",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "/abs/path.py",
+   "out": true
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "/abs/path.py",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/sub/a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/sub/*.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "SRC/A.PY",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "x",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "x",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "x",
+   "out": true
+  },
+  {
+   "a": "x",
+   "b": "x/y",
+   "out": true
+  },
+  {
+   "a": "x",
+   "b": "x/y/z",
+   "out": true
+  },
+  {
+   "a": "x",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "x/y",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "x",
+   "out": true
+  },
+  {
+   "a": "x/y",
+   "b": "x/y",
+   "out": true
+  },
+  {
+   "a": "x/y",
+   "b": "x/y/z",
+   "out": true
+  },
+  {
+   "a": "x/y",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x/y",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "x/y/z",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "x",
+   "out": true
+  },
+  {
+   "a": "x/y/z",
+   "b": "x/y",
+   "out": true
+  },
+  {
+   "a": "x/y/z",
+   "b": "x/y/z",
+   "out": true
+  },
+  {
+   "a": "x/y/z",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "x/y/z",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "a/b/c.py",
+   "out": true
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "a/*/c.py",
+   "out": true
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "a/b/*.py",
+   "out": true
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/b/c.py",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "a/b/c.py",
+   "out": true
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "a/*/c.py",
+   "out": true
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "a/b/*.py",
+   "out": true
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/*/c.py",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "a/b/c.py",
+   "out": true
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "a/*/c.py",
+   "out": true
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "a/b/*.py",
+   "out": true
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "a/b/*.py",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "./src//a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/./a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/x/../a.py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/a*",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a*",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/[ab].py",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/**",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "docs/*.md",
+   "out": true
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "SRC/A.PY",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "./src//a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/./a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/x/../a.py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/a*",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/[ab].py",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "docs/a?.md",
+   "out": true
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/a.py/",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src/",
+   "out": false
+  },
+  {
+   "a": "docs/a?.md",
+   "b": "src",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/b.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/sub/a.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/sub/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/a.py/",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src/",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src/",
+   "b": "src",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/b.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/*.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/**",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "*",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "docs/a.md",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "docs/*.md",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "../outside",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "/abs/path.py",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "src/sub/a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/sub/*.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "SRC/A.PY",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "x",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "x/y",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "x/y/z",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "a/b/c.py",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "a/*/c.py",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "a/b/*.py",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "./src//a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/./a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/x/../a.py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/a*",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/[ab].py",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "docs/a?.md",
+   "out": false
+  },
+  {
+   "a": "src",
+   "b": "src/a.py/",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src/",
+   "out": true
+  },
+  {
+   "a": "src",
+   "b": "src",
+   "out": true
+  }
+ ],
+ "is_junk": [
+  {
+   "in": "src/a.py",
+   "out": false
+  },
+  {
+   "in": "__pycache__/x.pyc",
+   "out": true
+  },
+  {
+   "in": "src/__pycache__/a.pyc",
+   "out": true
+  },
+  {
+   "in": "node_modules/x/y.js",
+   "out": true
+  },
+  {
+   "in": ".git/config",
+   "out": true
+  },
+  {
+   "in": "src/.DS_Store",
+   "out": true
+  },
+  {
+   "in": "a/b/.ds_store",
+   "out": true
+  },
+  {
+   "in": "x.class",
+   "out": true
+  },
+  {
+   "in": "a.pyo",
+   "out": true
+  },
+  {
+   "in": "a.pyc",
+   "out": true
+  },
+  {
+   "in": "foo.egg-info/PKG-INFO",
+   "out": true
+  },
+  {
+   "in": "src/tests/test_a.py",
+   "out": false
+  },
+  {
+   "in": ".pytest_cache/v/cache",
+   "out": true
+  },
+  {
+   "in": "src/.hidden/a.py",
+   "out": false
+  },
+  {
+   "in": "designer/x.py",
+   "out": false
+  },
+  {
+   "in": "a/.tox/y",
+   "out": true
+  },
+  {
+   "in": ".eggs/z",
+   "out": true
+  },
+  {
+   "in": "sub/.ipynb_checkpoints/nb",
+   "out": true
+  },
+  {
+   "in": "build/x.o",
+   "out": false
+  },
+  {
+   "in": "docs/A.PYC",
+   "out": true
+  },
+  {
+   "in": "src/.ruff_cache/x",
+   "out": true
+  },
+  {
+   "in": ".mypy_cache/m.json",
+   "out": true
+  }
+ ],
+ "touches_cover": [
+  {
+   "touches": [
+    "src/*"
+   ],
+   "paths": [
+    "src/a.py",
+    "src/b/c.py",
+    "docs/readme.md",
+    "src/__pycache__/a.pyc"
+   ],
+   "out": [
+    "docs/readme.md"
+   ]
+  },
+  {
+   "touches": [
+    "src/a.py"
+   ],
+   "paths": [
+    "src/a.py",
+    "src/b.py",
+    "src/a.py.bak"
+   ],
+   "out": [
+    "src/b.py",
+    "src/a.py.bak"
+   ]
+  },
+  {
+   "touches": [
+    "docs/*.md",
+    "src/core/**"
+   ],
+   "paths": [
+    "docs/a.md",
+    "docs/b.txt",
+    "src/core/x.rs",
+    "src/core/sub/y.rs"
+   ],
+   "out": []
+  },
+  {
+   "touches": [],
+   "paths": [
+    "src/a.py",
+    "docs/x.md"
+   ],
+   "out": []
+  },
+  {
+   "touches": [
+    "*"
+   ],
+   "paths": [
+    "a.py",
+    "b/c.md"
+   ],
+   "out": []
+  },
+  {
+   "touches": [
+    "a/b"
+   ],
+   "paths": [
+    "a/b",
+    "a/b/c.py",
+    "a/bc.py",
+    "a/b.py"
+   ],
+   "out": [
+    "a/bc.py",
+    "a/b.py"
+   ]
+  },
+  {
+   "touches": [
+    "src/"
+   ],
+   "paths": [
+    "src/x.py",
+    "other/x.py",
+    "src"
+   ],
+   "out": [
+    "other/x.py"
+   ]
+  },
+  {
+   "touches": [
+    "../outside"
+   ],
+   "paths": [
+    "../outside/x.py",
+    "src/a.py"
+   ],
+   "out": [
+    "../outside/x.py",
+    "src/a.py"
+   ]
+  },
+  {
+   "touches": [
+    "src/a.py",
+    "src/b.py"
+   ],
+   "paths": [
+    "src/a.py",
+    "src/b.py",
+    "src/c.py",
+    "node_modules/x.js"
+   ],
+   "out": [
+    "src/c.py"
+   ]
+  }
+ ],
+ "task_conflicts": [
+  {
+   "a": [
+    "src/a.py"
+   ],
+   "b": [
+    "src/a.py"
+   ],
+   "out": true
+  },
+  {
+   "a": [
+    "src/a.py"
+   ],
+   "b": [
+    "src/b.py"
+   ],
+   "out": false
+  },
+  {
+   "a": [
+    "src/*.py"
+   ],
+   "b": [
+    "docs/a.md"
+   ],
+   "out": false
+  },
+  {
+   "a": [
+    "src/*.py"
+   ],
+   "b": [
+    "src/sub/x.py"
+   ],
+   "out": true
+  },
+  {
+   "a": [
+    "*"
+   ],
+   "b": [
+    "docs/a.md"
+   ],
+   "out": true
+  },
+  {
+   "a": [
+    "a/b"
+   ],
+   "b": [
+    "a/b/c/d.py"
+   ],
+   "out": true
+  },
+  {
+   "a": [
+    "docs/*.md",
+    "src/x.py"
+   ],
+   "b": [
+    "docs/a.md"
+   ],
+   "out": true
+  },
+  {
+   "a": [
+    "../outside"
+   ],
+   "b": [
+    "../outside/y"
+   ],
+   "out": false
+  },
+  {
+   "a": [
+    "x",
+    "y"
+   ],
+   "b": [
+    "z"
+   ],
+   "out": false
+  }
+ ],
+ "touch_base": [
+  {
+   "in": "src/a.py",
+   "out": "src/a.py"
+  },
+  {
+   "in": "src/*.py",
+   "out": "src/"
+  },
+  {
+   "in": "a?b",
+   "out": "a"
+  },
+  {
+   "in": "a[b]",
+   "out": "a"
+  },
+  {
+   "in": "plain",
+   "out": "plain"
+  },
+  {
+   "in": "",
+   "out": ""
+  },
+  {
+   "in": "*.py",
+   "out": ""
+  },
+  {
+   "in": "a*b[c]",
+   "out": "a"
+  }
+ ]
+}
