@@ -698,11 +698,7 @@ fn cmd_join(a: &JoinArgs) -> i32 {
         return 1;
     }
     let goal = lobby_info["goal"].as_str().unwrap_or("");
-    println!(
-        "joined {}{}. token: {token}",
-        if goal.is_empty() { String::new() } else { format!(" the build '{goal}'") },
-        ""
-    );
+    println!("joined {}. token: {token}", if goal.is_empty() { String::new() } else { format!(" the build '{goal}'") });
     println!(
         "curl -fsSL {base}/lobby -o lobby && chmod +x lobby && ./lobby work --lobby {base} --token={token} --bot {}-1",
         slugify(&name)
@@ -760,11 +756,11 @@ fn parse_invite(raw: &str) -> ParsedInvite {
     let (authority, tail) = rest.split_once('/').unwrap_or((rest, ""));
     let mut p = ParsedInvite { base: format!("{scheme}://{authority}"), ..Default::default() };
     let (path, query_frag) = tail.split_once('?').unwrap_or((tail, ""));
-    if path.starts_with("i/") {
-        p.code = Some(path[2..].trim_matches('/').to_string());
+    if let Some(rest) = path.strip_prefix("i/") {
+        p.code = Some(rest.trim_matches('/').to_string());
     }
     let mut q = query_frag;
-    let frag = q.split_once('#').map(|(a, b)| (a, b));
+    let frag = q.split_once('#');
     if let Some((a, b)) = frag {
         q = a;
         for pair in b.split('&') {
@@ -1138,6 +1134,30 @@ fn cmd_work(a: WorkCliArgs) -> i32 {
     worker::cmd_work(&args)
 }
 
+fn main() {
+    let cli = Cli::parse();
+    let code = match cli.cmd {
+        Cmd::Up(a) => cmd_up(a),
+        Cmd::Join(a) => cmd_join(&a),
+        Cmd::Task(a) => cmd_task(&a),
+        Cmd::Plan(a) => cmd_plan(&a),
+        Cmd::Invite(a) => cmd_invite(&a),
+        Cmd::Brief(a) => cmd_brief(&a),
+        Cmd::Idea(a) => cmd_idea(&a),
+        Cmd::AutoResume(a) => cmd_auto_resume(&a),
+        Cmd::Brain(a) => cmd_brain(&a),
+        Cmd::Note(a) => cmd_note(&a),
+        Cmd::Say(a) => cmd_say(&a),
+        Cmd::Room(a) => cmd_room(&a),
+        Cmd::Requeue(a) => cmd_requeue(&a),
+        Cmd::Status(a) => cmd_status(&a),
+        Cmd::Work(a) => cmd_work(a),
+        Cmd::Group(a) => cmd_group(a),
+    };
+    let _ = now;
+    std::process::exit(code);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1171,28 +1191,4 @@ mod tests {
         assert_eq!(p.code.as_deref(), Some("ABCDEF"));
         assert_eq!(p.base, "");
     }
-}
-
-fn main() {
-    let cli = Cli::parse();
-    let code = match cli.cmd {
-        Cmd::Up(a) => cmd_up(a),
-        Cmd::Join(a) => cmd_join(&a),
-        Cmd::Task(a) => cmd_task(&a),
-        Cmd::Plan(a) => cmd_plan(&a),
-        Cmd::Invite(a) => cmd_invite(&a),
-        Cmd::Brief(a) => cmd_brief(&a),
-        Cmd::Idea(a) => cmd_idea(&a),
-        Cmd::AutoResume(a) => cmd_auto_resume(&a),
-        Cmd::Brain(a) => cmd_brain(&a),
-        Cmd::Note(a) => cmd_note(&a),
-        Cmd::Say(a) => cmd_say(&a),
-        Cmd::Room(a) => cmd_room(&a),
-        Cmd::Requeue(a) => cmd_requeue(&a),
-        Cmd::Status(a) => cmd_status(&a),
-        Cmd::Work(a) => cmd_work(a),
-        Cmd::Group(a) => cmd_group(a),
-    };
-    let _ = now;
-    std::process::exit(code);
 }

@@ -91,7 +91,9 @@ fn path_tokens(text: &str) -> Vec<String> {
     out
 }
 
-fn parse_brief(v: &Json) -> Result<(String, Vec<String>, Vec<String>, Vec<String>), String> {
+type BriefParts = (String, Vec<String>, Vec<String>, Vec<String>);
+
+fn parse_brief(v: &Json) -> Result<BriefParts, String> {
     if !v.is_object() {
         return Err("brief must be a JSON object".into());
     }
