@@ -21,6 +21,14 @@
 
 ---
 
+## What this part is
+
+**What:** Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt.
+**Why:** Lets several bots, possibly on different machines, build one repo without colliding files, re-running checks or hand-merging branches.
+**Interfaces:** CLI `lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]`, `lobby work --lobby URL --token TOKEN --bot NAME`, `lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--json]`, `lobby group ask --dry-run --question TEXT`; HTTP `http://HOST:8787/lobby`, `http://HOST:8787/api/events (SSE board events)`; plugins agent skill lobby-multiplayer-rs
+**Health:** `lobby --version && lobby group ask --dry-run --question ping`
+**Depends on:** none · **Used by:** lobby-hub-rs, powerkit-android, hermes-powerkit · self-description: `stack-part.json`
+
 ## About
 
 You have a repository and a group of Hermes bots — yours and other people's — that can each

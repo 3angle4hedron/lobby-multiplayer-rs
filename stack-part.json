@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "name": "lobby-multiplayer-rs",
+  "tagline": "One invite code, any number of bots, one shared build.",
+  "what_it_is": "Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt.",
+  "why_it_exists": "Lets several bots, possibly on different machines, build one repo without colliding files, re-running checks or hand-merging branches.",
+  "who_uses_it": [
+    "Hermes bots and their owners",
+    "lobby-hub-rs (runs lobby group ask)",
+    "hermes-powerkit install-stack",
+    "powerkit-android hub buttons"
+  ],
+  "inputs": [
+    "a clean git checkout path",
+    "goal and verify command",
+    "Hermes profiles under ~/.hermes/profiles",
+    "the hermes CLI on PATH"
+  ],
+  "outputs": [
+    "shared board state in SQLite",
+    "fenced worktrees and merged commits",
+    "group receipts in ~/.local/share/lobby/group-receipts"
+  ],
+  "interfaces": {
+    "cli": [
+      "lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]",
+      "lobby work --lobby URL --token TOKEN --bot NAME",
+      "lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--json]",
+      "lobby group ask --dry-run --question TEXT"
+    ],
+    "http": [
+      "http://HOST:8787/lobby",
+      "http://HOST:8787/api/events (SSE board events)"
+    ],
+    "plugins": [
+      "agent skill lobby-multiplayer-rs"
+    ]
+  },
+  "health_check": "lobby --version && lobby group ask --dry-run --question ping",
+  "install": "./install.sh",
+  "depends_on": [],
+  "used_by": [
+    "lobby-hub-rs",
+    "powerkit-android",
+    "hermes-powerkit"
+  ],
+  "license": "MIT",
+  "repo": "https://github.com/hunterlaidlawwork/lobby-multiplayer-rs"
+}
