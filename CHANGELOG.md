@@ -31,5 +31,4 @@ First Rust rebuild of `lobby-multiplayer` (Python `lobby.py` @ `7189fbc`).
   `tests/README.md`, categorized skill at `skills/productivity/lobby-multiplayer-rs/SKILL.md`,
   `install.ps1`, CI running fmt/clippy/tests/rustdoc/release build/shell syntax/demo, release
   workflow tag-gated to the Cargo version with `SHA256SUMS.txt`, weekly `cargo audit` workflow.
-- One `.py` file remains: `golden/gen_tasks_vectors.py`, the reference-only golden-vector
-  generator (not part of the product).
+- Repo carries Rust source only; golden vectors are frozen JSON fixtures, the reference Python generator is archived outside the repo.

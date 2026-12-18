@@ -127,11 +127,9 @@ lobby status     --lobby URL
 | `crates/lobby-http` | HTTP + SSE server: canvas page, board API, invite links, `/lobby` binary, `/repo.bundle` |
 | `crates/lobby-cli` | the `lobby` binary: `up`, client commands, worker (`work`) |
 
-Parity is the spec: `golden/tasks_vectors.json` was captured from the Python `lobby.py` by
-`golden/gen_tasks_vectors.py`, and `crates/lobby-cli/tests/lobby_it.rs` runs the scenarios from
+Parity is the spec: `golden/tasks_vectors.json` was captured from the Python `lobby.py` (the reference generator is archived outside this repo), and `crates/lobby-cli/tests/lobby_it.rs` runs the scenarios from
 `attack_lock.py` against the real binary (drain, touches, fencing, deps, roles, plan, brain,
-bundle, HTTP edges). The Python generator is the only `.py` file in the repo — a reference-only
-tool for refreshing vectors; the product has no Python runtime.
+bundle, HTTP edges). The repo is 100% Rust source; shell scripts are glue only.
 
 ## Docs and project files
 

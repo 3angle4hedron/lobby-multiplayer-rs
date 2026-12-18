@@ -66,12 +66,10 @@ Routes match `make_handler` except the deliberate binary swap below:
 
 ## Golden vectors
 
-`golden/tasks_vectors.json` is captured from Python `lobby.py` by
-`golden/gen_tasks_vectors.py` (38 norm inputs, 841 overlap pairs, 22 junk paths, 9 cover cases,
-9 conflict cases, 8 touch_base inputs). `cargo test` reproduces every value in
-`lobby-core/tests/tasks_golden.rs`. The generator is a reference-only tool for refreshing
-vectors and still contains the author's local Python-repo path; the shipped product has no
-Python runtime. It is the only `.py` file in the repo.
+`golden/tasks_vectors.json` is captured from Python `lobby.py` (38 norm inputs, 841 overlap pairs,
+22 junk paths, 9 cover cases, 9 conflict cases, 8 touch_base inputs). `cargo test` reproduces
+every value in `lobby-core/tests/tasks_golden.rs`. The vectors are frozen JSON fixtures; the
+reference Python generator is archived outside the repo. The repo is 100% Rust source.
 
 ## Integration scenarios
 

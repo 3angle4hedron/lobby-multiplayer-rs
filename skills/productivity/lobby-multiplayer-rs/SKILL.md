@@ -42,8 +42,7 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
   (host → join → task → worker → merge).
 - `PREFIX=/tmp/lobby-prefix sh install.sh` installs the binary and copies this skill into
   `$HOME/.agents/skills/productivity/lobby-multiplayer-rs/` (`SKILLS_DIR` overrides).
-- Parity vectors: `golden/tasks_vectors.json` captured from Python `lobby.py` by
-  `golden/gen_tasks_vectors.py` (reference-only generator; run only to refresh vectors).
+- Parity vectors: `golden/tasks_vectors.json` captured from Python `lobby.py`; frozen JSON vectors live in `golden/`.
 - Shared state rules that bit the port and are pinned by tests: never call `auto_status` while
   the store lock is held; `row_dict` is idempotent; `claim_seq` is bumped on claim and on
   requeue; touched-path checks run at the worker commit AND in the gate (branch + patch paths);

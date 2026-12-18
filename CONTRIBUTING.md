@@ -35,8 +35,8 @@ against a throwaway bare origin + checkout and drive the HTTP API/worker/gate.
 
 - `golden/tasks_vectors.json` is captured from the Python `lobby.py`; it is the source of truth
   for `norm_touch`, `touches_overlap`, `touches_cover`, `task_conflicts`, `is_junk` and
-  `touch_base`. `golden/gen_tasks_vectors.py` is a reference-only generator for refreshing those
-  vectors, not part of the shipped runtime. Do not edit the vectors by hand.
+  `touch_base`. The vectors are frozen JSON fixtures; the reference Python generator is archived
+  outside the repo. Do not edit the vectors by hand.
 - Keep the SQLite schema compatible with the Python original so either binary can open a state
   DB. Migrations for older DBs belong in `cmd_up`/store startup.
 - State rules that have bitten the port and are pinned by tests: never call `auto_status` while
