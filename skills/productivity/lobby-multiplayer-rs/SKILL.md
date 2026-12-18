@@ -35,15 +35,27 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
 - Public-link locks: `--host-writes-only` (brief/invite/plan/brain need the host code, implies
   `--gate-verify-only`) and `--gate-verify-only` — both refuse to start without `--verify`.
 - Group ask: `lobby group ask --question "..." [--users N] [--profiles all|a,b,c]
-  [--max-profiles N] [--effort auto|low|medium|high] [--json] [--dry-run] [--no-chair]
-  [--hermes PATH] [--timeout SECS]`. Indexes `~/.hermes/profiles/*` + default `~/.hermes`
-  (SOUL role + SKILL.md files at depth ≤6, no LLM), scores keyword overlap, picks K profiles
-  from `--users` (K = clamp(2 + floor(log2(users)) [+1 strong top], 2, min(total, users+2,
-  max-profiles))), runs them in parallel as `hermes -p NAME chat -q ... -Q`, routes final
-  `ASK <profile>: <question>` lines at high effort (max 2 hops / 2 peer asks; unknown/repeated
-  targets recorded as errors), chairs synthesis with `default` (`CHAIR default`) or `--no-chair`
-  deterministic `NO-CHAIR`, and writes a new receipt to
-  `~/.local/share/lobby/group-receipts/`. `--dry-run` calls nothing.
+  [--max-profiles N] [--effort auto|low|medium|high] [--until-done] [--done CRITERIA]
+  [--max-rounds 4] [--budget-tokens 0] [--digest-chars 1200] [--fast] [--max-seconds 600]
+  [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]`. Indexes
+  `~/.hermes/profiles/*` + default `~/.hermes` once per run (SOUL role + SKILL.md files at
+  depth ≤6, no LLM), scores keyword overlap, skips zero-relevance profiles in auto/all mode,
+  picks K profiles from `--users` (K = clamp(2 + floor(log2(users)) [+1 strong top], 2,
+  min(total, users+2, max-profiles))), runs them in parallel as `hermes -p NAME chat -q ... -Q`
+  with a compact shared brief (goal, acceptance criteria, capped digest ≤ `--digest-chars`,
+  peers; never full transcripts), routes final `ASK <profile>: <question>` lines at high effort
+  (max 2 hops / 2 peer asks; unknown/repeated targets recorded as errors), chairs synthesis
+  with `default` (`CHAIR default`) or `--no-chair` deterministic `NO-CHAIR`.
+- Until done: `--done "criteria"` implies `--until-done`. Each round the chair ends with
+  `VERDICT: DONE|CONTINUE`, `GAPS:` and `NEXT:`. CONTINUE runs only NEXT-named profiles (or
+  gap-relevant fallback) at escalated effort with digest+gaps, never full history; peer ASK
+  works each round. Stops on DONE or caps (`--max-rounds`, `--budget-tokens` = chars/4 across
+  prompts+answers, `--max-seconds`) with `stopped_reason`: done|max_rounds|budget|timeout|
+  no_answer. `--fast` = K ≤ 3, effort ≤ medium, 1 round unless `--until-done`. Low/medium
+  answers reach the chair as capped digests (320/1200 chars, 12000 total). Receipts add
+  `rounds[]` with per-profile ms + `est_tokens_in/out`, chair verdict/gaps/next/stopped_reason,
+  per-round totals, overall `totals`/`metrics`/`savings`, `stopped_reason`, `final_answer`;
+  `--json` carries metrics and savings. `--dry-run` calls nothing.
 
 ## Build and verify
 

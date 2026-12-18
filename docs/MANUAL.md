@@ -378,10 +378,41 @@ bots are using the group:
   `~/.local/share/lobby/group-receipts/<UTC-ts>-<nonce>.json` with the question, users, effort
   plan, selected profiles (score, effort, ok, ms, answer excerpt, peer findings), peer asks,
   chair status and errors, then prints the path. `--json` prints the machine-readable result.
+- **Until done (loop).** `--done "acceptance criteria"` implies `--until-done`; `--until-done`
+  loops without criteria. Round 1 is the normal plan. Each prompt carries a compact shared brief
+  (`GOAL`, `ACCEPTANCE`, `PEERS`, capped `PRIOR FINDINGS`, at most `--digest-chars` = 1200
+  chars) — never full transcripts or previous answers. The chair ends with exactly
+  `VERDICT: DONE|CONTINUE`, `GAPS:` bullets and `NEXT:` bullets naming profiles. On CONTINUE
+  only the profiles named in `NEXT` (or, when `NEXT` names none, the top gap-relevant profiles /
+  previous responders) run the next round, one effort level higher (capped by `--effort`, or
+  medium under `--fast`), receiving only the capped digest, gaps and their task; peer `ASK`
+  routing works again each round; the chair judges every round. Stops on DONE or a cap:
+  `--max-rounds` (default 4), `--budget-tokens` (estimated tokens = characters/4 across all
+  prompts and answers, default 0 = no cap), `--max-seconds` (overall wall cap, default 600), or
+  `no_answer` when nobody answered / no verdict came back. `stopped_reason` is recorded as
+  `done|max_rounds|budget|timeout|no_answer`. Low and medium effort answers reach the chair as
+  capped digests (320 / 1200 chars; high 4000; 12000 total).
+- **Fast mode.** `--fast` caps selection at 3 profiles, global effort at medium and one round
+  (unless `--until-done`). Profiles with zero keyword relevance are skipped in auto/all mode
+  (pass `--profiles a,b` to force them). The profile index is built once per run and reused.
+- **Receipts and JSON.** `--dry-run` prints the plan, calls nothing and writes no receipt. Every
+  real run writes a new receipt (never overwrites) to
+  `~/.local/share/lobby/group-receipts/<UTC-ts>-<nonce>.json`: question, users, effort plan,
+  legacy `selected`/`peer_asks`/`chair` (final round), `rounds[]` with
+  `{round, selected:[{profile, effort, ok, ms, est_tokens_in, est_tokens_out, ...}], peer_asks[],
+  chair:{ok, verdict, gaps, next, stopped_reason}, totals:{ms, est_tokens}}`, `totals`,
+  `metrics`, `savings` (short-circuit, skipped profile calls, est tokens saved, chair digests),
+  `stopped_reason`, `final_answer` and `errors`, then prints the path. `--json` prints the
+  machine-readable result with the same `rounds`, `totals`, `metrics`, `savings` and stop reason.
+  The human summary ends with `group metrics: rounds=... stopped=... wall_ms=... est_tokens=...
+  calls=...` and a `savings:` line.
 
 ```sh
 lobby group ask --question "Compare Rust and Go for CLIs" --users 2 --dry-run
 lobby group ask --question "Compare Rust and Go for CLIs" --users 4 --json
+lobby group ask --question "Compare Rust and Go for CLIs" --done "names both runtimes with one benchmark each"
+lobby group ask --question "Compare Rust and Go for CLIs" --fast --max-rounds 1
+lobby group ask --question "Compare Rust and Go for CLIs" --until-done --budget-tokens 20000 --max-seconds 300
 ```
 
 ## 9. Command reference
@@ -417,8 +448,10 @@ lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--exec CMD] [--no-local-check]
 lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
                     [--max-profiles 0] [--effort auto|low|medium|high]
-                    [--hermes hermes] [--timeout 300] [--json] [--dry-run]
-                    [--no-chair]
+                    [--until-done] [--done CRITERIA] [--max-rounds 4]
+                    [--budget-tokens 0] [--digest-chars 1200] [--fast]
+                    [--max-seconds 600] [--hermes hermes] [--timeout 300]
+                    [--json] [--dry-run] [--no-chair]
 ```
 
 What the client commands print:
@@ -437,7 +470,7 @@ What the client commands print:
 | `room` | `<author>: <text>` per note; `--last 0` prints every note |
 | `requeue` | `task #N back in the pool` |
 | `status` | lobby name and goal, verify and lease, people and bots online, then one line per task: `#id state [touches] → claimant  title  ! last_error` |
-| `group ask` | the plan (`users`, `global_effort`, `k`, `selected from N candidates`, one line per profile with score/effort/skills/keywords/role), each answer, `ASK -> target` peer lines, `CHAIR default` synthesis or the `NO-CHAIR` merged report, errors, `receipt: PATH`, one summary line; `--dry-run` prints only the plan, `--json` prints the result object |
+| `group ask` | the plan (`users`, `global_effort`, `k`, `selected from N candidates`, one line per profile with score/effort/skills/keywords/role), each round (`ROUND r of n` when looping) with answers, `ASK -> target` peer lines and `CHAIR default` synthesis or verdict summary, `NO-CHAIR` merged report (single round), `FINAL ANSWER (stopped=...)` when `--until-done`, errors, `receipt: PATH`, summary lines (`group:`, `group metrics:`, `savings:`); `--dry-run` prints only the plan, `--json` prints the result object with rounds/metrics/savings |
 
 `lobby status` and `lobby room` need no token. Everything else on `/api/*` needs
 `X-Lobby-Token: <token>` or `?token=<token>`.

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- `lobby group ask` councils now run **until done** and stay token-budgeted:
+  `--until-done` / `--done "<criteria>"` loops rounds (default `--max-rounds 4`); the chair ends
+  each round with `VERDICT: DONE|CONTINUE`, `GAPS:` and `NEXT:`; on CONTINUE only the NEXT-named
+  profiles (or gap-relevant fallback) run at escalated effort with the capped digest and gaps —
+  never full transcripts. Low/medium effort prompts ask for concise gists, low/medium answers
+  reach the chair as capped digests (320/1200 chars, 12,000 total), zero-relevance profiles are
+  skipped, and the profile index is built once per run. Caps: `--budget-tokens` (estimated
+  tokens = chars/4 across prompts+answers), `--digest-chars` (1200), `--max-seconds` (600),
+  `--fast` (K ≤ 3, effort ≤ medium, 1 round unless `--until-done`). Stop reasons recorded:
+  `done|max_rounds|budget|timeout|no_answer`. Receipts add `rounds[]`
+  (selected[{profile, effort, ok, ms, est_tokens_in, est_tokens_out}], peer_asks[], chair{ok,
+  verdict, gaps, next, stopped_reason}, totals{ms, est_tokens}), overall `totals`, `metrics`,
+  `savings`, `stopped_reason` and `final_answer`; `--json` includes metrics/savings and the
+  human output prints `group metrics:` + `savings:`. Peer `ASK` routing works in every round.
+- Tests: 8 group integration scenarios (3 new: until-done loop/verdict/round-2 peer ask, cap stop
+  reasons max_rounds/budget/timeout + `--fast`, and the fake-hermes benchmark 1-round vs
+  until-done) and 10 group unit tests (verdict parsing, brief cap, fast/relevance plan) — 41
+  tests total. Measured fake-hermes benchmark: 1-round 540 ms / 628 est tokens vs until-done
+  2 rounds 809 ms / 1430 est tokens (single round skips a round when the chair is already done).
+- Docs: until-done, fast, brief/digest and receipt/JSON metrics in README, MANUAL, API reference,
+  changelog and the repo skill.
 - Hermes profile support: `--profile NAME` on `lobby work` routes the executor through
   `hermes -p NAME chat -q "<prompt>" -Q`; `--profile` on `lobby up` does the same for the planner
   and master brain (including `--auto`), and `lobby plan` / `lobby brain` / `POST /api/plan` /

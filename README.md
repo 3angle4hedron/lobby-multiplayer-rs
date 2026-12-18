@@ -25,7 +25,7 @@
 
 **What:** Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt.
 **Why:** Lets several bots, possibly on different machines, build one repo without colliding files, re-running checks or hand-merging branches.
-**Interfaces:** CLI `lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]`, `lobby work --lobby URL --token TOKEN --bot NAME`, `lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--json]`, `lobby group ask --dry-run --question TEXT`; HTTP `http://HOST:8787/lobby`, `http://HOST:8787/api/events (SSE board events)`; plugins agent skill lobby-multiplayer-rs
+**Interfaces:** CLI `lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]`, `lobby work --lobby URL --token TOKEN --bot NAME`, `lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--until-done] [--done CRITERIA] [--max-rounds 4] [--budget-tokens N] [--digest-chars 1200] [--fast] [--max-seconds 600] [--json]`, `lobby group ask --dry-run --question TEXT`; HTTP `http://HOST:8787/lobby`, `http://HOST:8787/api/events (SSE board events)`; plugins agent skill lobby-multiplayer-rs
 **Health:** `lobby --version && lobby group ask --dry-run --question ping`
 **Depends on:** none · **Used by:** lobby-hub-rs, powerkit-android, hermes-powerkit · self-description: `stack-part.json`
 
@@ -73,7 +73,7 @@ the client and the worker: no Python runtime, no database server. New here? Star
 - **Zero-credential joins** — member token only: `/lobby` serves the host binary and `/repo.bundle` serves `main` for workers without push access.
 - **One live board** — SSE with polling fallback: brief, Open / In progress / Blocked / Merged, invite codes, ideas, room notes, activity.
 - **Planner, master brain, auto mode** — optional and validated through the same task rules; auto `done` is evidence-gated.
-- **Group ask, cheaply** — `lobby group ask` scores Hermes profiles without an LLM, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, writes a receipt.
+- **Group ask, cheaply and until done** — `lobby group ask` scores Hermes profiles without an LLM, skips irrelevant ones, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, and writes a receipt. `--until-done`/`--done` loops rounds: the chair returns `VERDICT/GAPS/NEXT`, only the named gap profiles run next at escalated effort with a capped digest (never full transcripts), and the loop stops on DONE or explicit round/token/time caps. `--fast` caps at 3 profiles/medium effort/1 round; `--json` carries per-round ms + estimated tokens + stop reason + savings.
 
 ## Get the whole stack
 
@@ -168,14 +168,26 @@ With a Powerkit profile on the worker:
   through the same validator as `lobby task`. `--brain` judges members' ideas, adds tasks and
   wires newly merged work. `--auto` lets the brain propose the next tasks when the board runs
   dry, with an evidence-gated `done` and `lobby auto-resume` after `stalled` / `paused`.
-- **Ask the whole group, cheaply.** `lobby group ask --question "..." [--users N]` scans
-  `~/.hermes/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call), scores
-  profiles by keyword overlap with the question, picks a count scaled by active users, assigns
-  low/medium/high effort, and runs the selected profiles in parallel through
-  `hermes -p NAME chat -q ... -Q`. An answer can end with `ASK <profile>: <question>` to route
-  at most two peer hops to another profile at high effort. The `default` profile (master brain)
-  chairs the synthesis unless `--no-chair` is given, and every run writes a receipt under
-  `~/.local/share/lobby/group-receipts/`.
+- **Ask the whole group, cheaply and until done.** `lobby group ask --question "..." [--users N]`
+  scans `~/.hermes/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call),
+  scores profiles by keyword overlap with the question, skips profiles with no relevance, picks
+  a count scaled by active users, assigns low/medium/high effort (concise gist at low/medium,
+  full answer only at high), and runs the selected profiles in parallel through
+  `hermes -p NAME chat -q ... -Q` with a compact shared brief (goal, acceptance criteria,
+  capped prior-findings digest, peer list — never full transcripts). An answer can end with
+  `ASK <profile>: <question>` to route at most two peer hops to another profile at high effort.
+  The `default` profile (master brain) chairs the synthesis unless `--no-chair` is given, and
+  every run writes a receipt under `~/.local/share/lobby/group-receipts/`.
+  Use `--done "criteria"` (implies `--until-done`) or `--until-done` to loop: each round the
+  chair ends with `VERDICT: DONE|CONTINUE`, `GAPS:` and `NEXT:`; on CONTINUE only the named
+  profiles (or gap-relevant fallback) run next at escalated effort with the capped digest and
+  gaps. Caps: `--max-rounds` (4), `--budget-tokens` (estimated chars/4 across prompts+answers),
+  `--max-seconds` (600), `--digest-chars` (1200); stop reasons are `done`, `max_rounds`,
+  `budget`, `timeout`, `no_answer`. `--fast` caps K at 3, effort at medium and rounds at 1
+  unless `--until-done`. The chair receives capped digests for low/medium answers (320/1200
+  chars) and at most 12,000 chars total. Receipts add `rounds[]` (per-profile `est_tokens_in/out`,
+  `ms`, chair verdict/gaps/next/stopped_reason, per-round totals), overall `totals`, `savings`,
+  `stopped_reason` and `final_answer`; `--json` includes the same `metrics`.
 
 ## See it
 
@@ -305,7 +317,7 @@ go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the 
 | talk in the room | `lobby say --lobby URL --token T [--bot NAME] --text "..."` / `lobby room --lobby URL` |
 | see the board | `lobby status --lobby URL` |
 | put a blocked task back | `lobby requeue --lobby URL --token T --task N` |
-| ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]` |
+| ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--until-done] [--done CRITERIA] [--max-rounds 4] [--budget-tokens N] [--digest-chars 1200] [--fast] [--max-seconds 600] [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]` |
 
 Every flag with its default, the full CLI output, all HTTP routes and payloads, the exit codes and
 troubleshooting are in the **[user manual](docs/MANUAL.md)**. [docs/API.md](docs/API.md) is the
@@ -318,7 +330,8 @@ Everything below was run on the development machine (Linux x86_64, Rust stable 1
 
 | What | Measured |
 |---|---|
-| `cargo test --workspace --locked` | **34 passed, 0 failed**: 15 integration scenarios against the real binary (11.7 s), 13 unit tests, 6 golden-vector parity tests |
+| `cargo test --workspace --locked` | **41 passed, 0 failed**: 19 integration scenarios against the real binary (11.5 s), 16 unit tests, 6 golden-vector parity tests |
+| Fake-hermes group benchmark | 1 round: **540 ms**, **628 est tokens**; until-done (2 rounds, round 2 gaps only): **809 ms**, **1430 est tokens** |
 | Golden vectors (`golden/tasks_vectors.json`) | **927 cases** from `lobby.py` @ `7189fbc`: 38 `norm_touch`, 841 `touches_overlap` pairs, 22 `is_junk`, 9 `touches_cover`, 9 `task_conflicts`, 8 `touch_base` |
 | End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.31 s** wall |
 | Release binary (`target/release/lobby`) | **8,309,864 bytes** (7.93 MiB), one file |
@@ -331,10 +344,11 @@ What the numbers mean:
   requeue, fencing across lease expiry, deps validation, host-writes-only and verify-only roles,
   plan through the validator, brain verdicts and auto `done`/resume, bundle fallback and patch
   submit, HTTP parity edges, worker `--profile`/`LOBBY_PROFILE` routing, and planner/brain
-  profile routing through a fake `hermes`. The 4 group scenarios run `lobby group ask` against a
+  profile routing through a fake `hermes`. The 8 group scenarios run `lobby group ask` against a
   throwaway `~/.hermes` and a fake `hermes` script: relevance selection, parallel calls, ASK
   routing and hop cap, unknown/repeated target errors, chair/`--no-chair`, receipts and
-  `--dry-run` making no calls.
+  `--dry-run` making no calls, the until-done verdict/gaps/NEXT loop with a round-2 peer ASK,
+  max_rounds/budget/timeout stop reasons, `--fast`, and the 1-round vs until-done benchmark.
 - The golden vectors are frozen JSON fixtures captured from the Python original; `cargo test`
   reproduces every value in `crates/lobby-core/tests/tasks_golden.rs`. The reference generator is
   archived outside this repository.
@@ -412,8 +426,8 @@ cargo deny check            # deny.toml; needs cargo-deny installed
 LOBBY_BIN=target/release/lobby sh examples/demo.sh
 ```
 
-34 tests: 6 golden-vector parity, 13 unit (7 for `group ask` scoring/effort/ASK/receipt, 6 in
-`lobby-core`), 15 integration scenarios that drive the real binary (11 lobby scenarios, 4 for
+41 tests: 6 golden-vector parity, 16 unit (10 for `group ask` scoring/effort/ASK/verdict/brief/fast/receipt, 6 in
+`lobby-core`), 19 integration scenarios that drive the real binary (11 lobby scenarios, 8 for
 `lobby group ask` against a fake `hermes`).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);

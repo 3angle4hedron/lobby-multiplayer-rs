@@ -101,6 +101,27 @@ struct GroupAskArgs {
     /// print the machine-readable result as JSON
     #[arg(long)]
     json: bool,
+    /// loop rounds until the chair verdict is DONE or a cap is hit
+    #[arg(long)]
+    until_done: bool,
+    /// acceptance criteria for the until-done loop; implies --until-done
+    #[arg(long, default_value = "")]
+    done: String,
+    /// maximum rounds when --until-done is on
+    #[arg(long, default_value_t = group::DEFAULT_MAX_ROUNDS)]
+    max_rounds: usize,
+    /// estimated token cap across all prompts and answers (0 = no cap)
+    #[arg(long, default_value_t = 0)]
+    budget_tokens: u64,
+    /// cap the compact shared brief in characters
+    #[arg(long, default_value_t = group::DEFAULT_DIGEST_CHARS)]
+    digest_chars: usize,
+    /// fast mode: at most 3 profiles, effort capped at medium, 1 round unless --until-done
+    #[arg(long)]
+    fast: bool,
+    /// overall time cap for the whole group run, in seconds
+    #[arg(long, default_value_t = group::DEFAULT_MAX_SECONDS)]
+    max_seconds: u64,
 }
 
 #[derive(Args, Clone)]
@@ -933,6 +954,13 @@ fn cmd_group(a: GroupCliArgs) -> i32 {
             dry_run: q.dry_run,
             no_chair: q.no_chair,
             json: q.json,
+            until_done: q.until_done,
+            max_rounds: q.max_rounds,
+            budget_tokens: q.budget_tokens,
+            digest_chars: q.digest_chars,
+            done: q.done,
+            fast: q.fast,
+            max_seconds: q.max_seconds,
         }),
     }
 }

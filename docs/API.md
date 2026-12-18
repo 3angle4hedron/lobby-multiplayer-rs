@@ -33,8 +33,10 @@ lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--exec CMD] [--no-local-check]
 lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
                     [--max-profiles 0] [--effort auto|low|medium|high]
-                    [--hermes hermes] [--timeout 300] [--json] [--dry-run]
-                    [--no-chair]
+                    [--until-done] [--done CRITERIA] [--max-rounds 4]
+                    [--budget-tokens 0] [--digest-chars 1200] [--fast]
+                    [--max-seconds 600] [--hermes hermes] [--timeout 300]
+                    [--json] [--dry-run] [--no-chair]
 ```
 
 `--profile NAME` routes Hermes calls through `hermes -p NAME chat -q "<prompt>" -Q`; the
@@ -44,13 +46,20 @@ the profile for that one request. Invalid names exit 2 on the CLI and return 400
 `/api/plan` / `/api/brain`.
 
 `lobby group ask --question TEXT [--profiles all|a,b,c] [--users 1] [--max-profiles 0]
-[--effort auto|low|medium|high] [--hermes hermes] [--timeout 300] [--json] [--dry-run]
-[--no-chair]` is a standalone group query: it indexes `~/.hermes/profiles/*` and the `default`
-profile at `~/.hermes` (role from `SOUL.md`, skills from `SKILL.md` at depth ≤6), selects
-profiles by keyword relevance scaled by `--users`, assigns low/medium/high effort, calls them in
-parallel with `hermes -p NAME chat -q ... -Q`, routes final `ASK <profile>: <question>` lines
-for up to 2 hops / 2 peer asks per answer, chairs a synthesis with `default` unless
-`--no-chair`, and writes a new receipt under `~/.local/share/lobby/group-receipts/`.
+[--effort auto|low|medium|high] [--until-done] [--done CRITERIA] [--max-rounds 4]
+[--budget-tokens 0] [--digest-chars 1200] [--fast] [--max-seconds 600] [--hermes hermes]
+[--timeout 300] [--json] [--dry-run] [--no-chair]` is a standalone group query: it indexes
+`~/.hermes/profiles/*` and the `default` profile at `~/.hermes` once per run (role from `SOUL.md`,
+skills from `SKILL.md` at depth ≤6), skips zero-relevance profiles, selects by keyword relevance
+scaled by `--users`, assigns low/medium/high effort, calls them in parallel with
+`hermes -p NAME chat -q ... -Q` using a compact shared brief (goal, acceptance criteria, capped
+digest, peers), routes final `ASK <profile>: <question>` lines for up to 2 hops / 2 peer asks per
+answer, and chairs each round with `default` unless `--no-chair`. With `--until-done` (or
+`--done CRITERIA`) the chair returns `VERDICT/GAPS/NEXT`; CONTINUE runs only the NEXT/gap profiles
+at escalated effort with digest+gaps until DONE or caps (`--max-rounds`, `--budget-tokens` =
+chars/4, `--max-seconds`) hit (`stopped_reason`: done|max_rounds|budget|timeout|no_answer).
+Receipts under `~/.local/share/lobby/group-receipts/` carry `rounds[]`, `totals`,
+`metrics`/`savings`, `stopped_reason` and `final_answer`; `--json` includes metrics.
 
 Environment: `LOBBY_HOME` (default `~/.lobby`) holds the default server state dir
 (`$LOBBY_HOME/server`) and worker checkouts (`$LOBBY_HOME/work/<slug>`). `LOBBY_PROFILE` is the

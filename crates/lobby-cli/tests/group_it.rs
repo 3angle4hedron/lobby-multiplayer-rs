@@ -139,6 +139,34 @@ case "$scenario" in
         esac ;;
       default) printf 'Chair synthesis.\n' ;;
     esac ;;
+  loopdone)
+    case "$profile" in
+      alpha)
+        case "$prompt" in
+          *"ROUND 2/"*) printf 'Alpha round2: closes the gap with measured numbers.\nASK beta: confirm round2 detail?\n' ;;
+          *) printf 'Alpha round1: Rust CLI loop analysis. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ALPHA-FULL-SENTINEL-AT-END\n' ;;
+        esac ;;
+      beta)
+        case "$prompt" in
+          *"PEER QUESTION from"*) printf 'Beta peer: confirmed round2 detail.\n' ;;
+          *) printf 'Beta round1: Go services comparison.\n' ;;
+        esac ;;
+      default)
+        case "$prompt" in
+          *"ROUND 2/"*) printf 'Final synthesis: Rust for CLIs, Go for services, measured.\n\nVERDICT: DONE\nGAPS: none\nNEXT: none\n' ;;
+          *"VERDICT:"*) printf 'Round 1 synthesis: partial answer.\n\nVERDICT: CONTINUE\nGAPS:\n- missing measured details\nNEXT:\n- alpha: measure round 2 details\n' ;;
+          *) printf 'Chair synthesis.\n' ;;
+        esac ;;
+    esac ;;
+  loopforever)
+    case "$profile" in
+      alpha) printf 'Alpha follow-up answer with enough detail to keep going.\n' ;;
+      beta) printf 'Beta initial.\n' ;;
+      default) printf 'Draft synthesis.\n\nVERDICT: CONTINUE\nGAPS:\n- still missing proof\nNEXT:\n- alpha: prove it again\n' ;;
+    esac ;;
+  slow)
+    sleep 2
+    printf 'Slow answer.\n' ;;
 esac
 "#;
 
@@ -466,13 +494,12 @@ fn dry_run_makes_no_calls_and_no_chair_skips_default() {
     assert_eq!(j["receipt"], Json::Null);
     assert_eq!(j["peer_asks"], serde_json::json!([]));
     let sel = j["selected"].as_array().unwrap();
-    assert_eq!(sel.len(), 3, "{sel:?}");
+    assert_eq!(sel.len(), 2, "irrelevant profiles are skipped: {sel:?}");
     let names: Vec<&str> = sel.iter().filter_map(|s| s["profile"].as_str()).collect();
     assert!(names.contains(&"alpha") && names.contains(&"beta"), "{names:?}");
     assert_eq!(sel[0]["profile"], "alpha");
     assert_eq!(sel[0]["effort"], "high");
     assert_eq!(sel[1]["effort"], "medium");
-    assert_eq!(sel[2]["effort"], "medium");
     assert!(!log_dir.join("calls.log").exists(), "dry run must not invoke hermes");
     assert!(receipts(&home).is_empty(), "dry run must not write a receipt");
 
@@ -508,4 +535,305 @@ fn dry_run_makes_no_calls_and_no_chair_skips_default() {
     let r = read_receipt(&home2);
     assert_eq!(r["chair"]["profile"], "");
     assert_eq!(r["chair"]["ok"], false);
+}
+
+#[test]
+fn until_done_loops_with_verdict_gaps_next_digest_and_round_two_peer_ask() {
+    let t = TempDir::new("until-done");
+    let home = t.path.join("home");
+    let log_dir = t.path.join("log");
+    setup_profiles(&home);
+    let fake = write_fake_hermes(&t.path);
+
+    let out = run_cli(
+        &home,
+        &log_dir,
+        "loopdone",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--until-done",
+            "--done",
+            "Answer must include measured round 2 details",
+            "--max-rounds",
+            "4",
+            "--hermes",
+            fake.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    let so = stdout(&out);
+    assert!(out.status.success(), "exit {:?}\nstdout:\n{so}\nstderr:\n{}", out.status.code(), stderr(&out));
+    let j: Json = serde_json::from_str(&so).expect("json output");
+    assert_eq!(j["until_done"], true);
+    assert_eq!(j["stopped_reason"], "done");
+    assert!(j["final_answer"].as_str().unwrap().contains("Final synthesis: Rust for CLIs"), "{so}");
+    let rounds = j["rounds"].as_array().unwrap();
+    assert_eq!(rounds.len(), 2, "round1 CONTINUE then round2 DONE: {so}");
+    assert_eq!(rounds[0]["round"], 1);
+    let r1_sel = rounds[0]["selected"].as_array().unwrap();
+    assert_eq!(r1_sel.len(), 2, "{r1_sel:?}");
+    assert_eq!(rounds[0]["chair"]["verdict"], "continue");
+    assert_eq!(rounds[0]["chair"]["gaps"][0], "missing measured details");
+    assert_eq!(rounds[0]["chair"]["next"][0]["profile"], "alpha");
+    assert_eq!(rounds[0]["chair"]["stopped_reason"], Json::Null);
+    assert_eq!(rounds[1]["round"], 2);
+    let r2_sel = rounds[1]["selected"].as_array().unwrap();
+    assert_eq!(r2_sel.len(), 1, "only the NEXT profile runs in round 2: {r2_sel:?}");
+    assert_eq!(r2_sel[0]["profile"], "alpha");
+    assert_eq!(r2_sel[0]["effort"], "high", "effort escalates in round 2");
+    assert_eq!(r2_sel[0]["ok"], true);
+    assert!(r2_sel[0]["est_tokens_in"].as_u64().unwrap() > 0);
+    assert!(r2_sel[0]["est_tokens_out"].as_u64().unwrap() > 0);
+    assert_eq!(rounds[1]["peer_asks"].as_array().unwrap().len(), 1, "peer ASK runs in round 2 too");
+    assert_eq!(rounds[1]["peer_asks"][0]["to"], "beta");
+    assert_eq!(rounds[1]["peer_asks"][0]["ok"], true);
+    assert_eq!(rounds[1]["chair"]["verdict"], "done");
+    assert_eq!(rounds[1]["chair"]["stopped_reason"], "done");
+    let t_total = j["totals"]["est_tokens"].as_u64().unwrap();
+    let r1_t = rounds[0]["totals"]["est_tokens"].as_u64().unwrap();
+    let r2_t = rounds[1]["totals"]["est_tokens"].as_u64().unwrap();
+    assert_eq!(t_total, r1_t + r2_t);
+    assert!(j["savings"]["short_circuited"].as_bool().unwrap());
+    assert!(j["savings"]["profiles_skipped"].as_u64().unwrap() >= 1);
+    assert_eq!(j["metrics"]["rounds"], 2);
+
+    // Round 2 prompt carries the compact brief + gaps + task, not the full round 1 transcript.
+    let prompts = std::fs::read_to_string(log_dir.join("prompts.log")).unwrap();
+    assert!(prompts.contains("ROUND 2/4"), "{prompts}");
+    assert!(prompts.contains("GAPS TO CLOSE:\n- missing measured details"), "{prompts}");
+    assert!(prompts.contains("YOUR TASK: measure round 2 details"), "{prompts}");
+    assert!(prompts.contains("SHARED BRIEF:"), "{prompts}");
+    assert!(prompts.contains("R1 alpha"), "digest should carry a one-line finding: {prompts}");
+    let round2_prompts: Vec<&str> =
+        prompts.split("===== PROFILE ").filter(|chunk| chunk.contains("ROUND 2/")).collect();
+    assert_eq!(round2_prompts.len(), 2, "round 2 alpha and chair prompts");
+    assert!(
+        round2_prompts.iter().all(|chunk| !chunk.contains("ALPHA-FULL-SENTINEL-AT-END")),
+        "full round 1 answer must not be resent in round 2: {prompts}"
+    );
+    assert!(prompts.contains("VERDICT: DONE|CONTINUE"), "chair prompt asks for strict verdict: {prompts}");
+    let r = read_receipt(&home);
+    assert_eq!(r["stopped_reason"], "done");
+    assert_eq!(r["rounds"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn until_done_stops_on_max_rounds_and_budget_caps() {
+    let t = TempDir::new("maxrounds");
+    let home = t.path.join("home");
+    let log_dir = t.path.join("log");
+    setup_profiles(&home);
+    let fake = write_fake_hermes(&t.path);
+    let out = run_cli(
+        &home,
+        &log_dir,
+        "loopforever",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--until-done",
+            "--max-rounds",
+            "2",
+            "--hermes",
+            fake.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    let so = stdout(&out);
+    assert!(out.status.success(), "{so}\n{}", stderr(&out));
+    let j: Json = serde_json::from_str(&so).unwrap();
+    assert_eq!(j["stopped_reason"], "max_rounds");
+    let rounds = j["rounds"].as_array().unwrap();
+    assert_eq!(rounds.len(), 2, "{so}");
+    assert_eq!(rounds[1]["chair"]["verdict"], "continue");
+    assert_eq!(rounds[1]["chair"]["stopped_reason"], "max_rounds");
+    assert_eq!(j["savings"]["profiles_skipped"], 1);
+
+    // Tiny budget stops after round 1 with stopped_reason=budget.
+    let t2 = TempDir::new("budget");
+    let home2 = t2.path.join("home");
+    let log_dir2 = t2.path.join("log");
+    setup_profiles(&home2);
+    let fake2 = write_fake_hermes(&t2.path);
+    let out = run_cli(
+        &home2,
+        &log_dir2,
+        "loopforever",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--until-done",
+            "--max-rounds",
+            "3",
+            "--budget-tokens",
+            "100",
+            "--hermes",
+            fake2.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    let so = stdout(&out);
+    assert!(out.status.success(), "{so}\n{}", stderr(&out));
+    let j: Json = serde_json::from_str(&so).unwrap();
+    assert_eq!(j["stopped_reason"], "budget", "{so}");
+    assert_eq!(j["rounds"].as_array().unwrap().len(), 1);
+    assert!(j["totals"]["est_tokens"].as_u64().unwrap() >= 100);
+    assert_eq!(j["metrics"]["budget_tokens"], 100);
+}
+
+#[test]
+fn fast_mode_and_overall_time_cap_are_enforced() {
+    let t = TempDir::new("fast");
+    let home = t.path.join("home");
+    let log_dir = t.path.join("log");
+    setup_profiles(&home);
+    let fake = write_fake_hermes(&t.path);
+    let out = run_cli(
+        &home,
+        &log_dir,
+        "basic",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--users",
+            "4",
+            "--fast",
+            "--hermes",
+            fake.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    let so = stdout(&out);
+    assert!(out.status.success(), "{so}\n{}", stderr(&out));
+    let j: Json = serde_json::from_str(&so).unwrap();
+    assert_eq!(j["effort_plan"]["fast"], true);
+    assert_eq!(j["effort_plan"]["global_effort"], "medium");
+    assert!(j["effort_plan"]["k"].as_u64().unwrap() <= 3);
+    let rounds = j["rounds"].as_array().unwrap();
+    assert_eq!(rounds.len(), 1, "fast without --until-done runs one round");
+    assert_eq!(j["stopped_reason"], "done");
+
+    let t2 = TempDir::new("timeout");
+    let home2 = t2.path.join("home");
+    let log_dir2 = t2.path.join("log");
+    setup_profiles(&home2);
+    let fake2 = write_fake_hermes(&t2.path);
+    let out = run_cli(
+        &home2,
+        &log_dir2,
+        "slow",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--until-done",
+            "--profiles",
+            "alpha",
+            "--max-seconds",
+            "1",
+            "--timeout",
+            "5",
+            "--hermes",
+            fake2.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    let so = stdout(&out);
+    assert!(!out.status.success(), "no profile answered before the cap");
+    let j: Json = serde_json::from_str(&so).unwrap_or_else(|_| panic!("json: {so}"));
+    assert_eq!(j["stopped_reason"], "timeout", "{so}");
+    assert_eq!(j["rounds"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn benchmark_fake_hermes_single_round_vs_until_done() {
+    let t = TempDir::new("bench-single");
+    let home = t.path.join("home");
+    let log_dir = t.path.join("log");
+    setup_profiles(&home);
+    let fake = write_fake_hermes(&t.path);
+    let out_single = run_cli(
+        &home,
+        &log_dir,
+        "basic",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--users",
+            "1",
+            "--hermes",
+            fake.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    assert!(out_single.status.success(), "{}", stderr(&out_single));
+    let single: Json = serde_json::from_str(&stdout(&out_single)).unwrap();
+
+    let t2 = TempDir::new("bench-loop");
+    let home2 = t2.path.join("home");
+    let log_dir2 = t2.path.join("log");
+    setup_profiles(&home2);
+    let fake2 = write_fake_hermes(&t2.path);
+    let out_loop = run_cli(
+        &home2,
+        &log_dir2,
+        "loopdone",
+        &[
+            "group",
+            "ask",
+            "--question",
+            "Compare Rust and Go for CLIs",
+            "--users",
+            "1",
+            "--done",
+            "Answer must include measured round 2 details",
+            "--max-rounds",
+            "4",
+            "--hermes",
+            fake2.to_str().unwrap(),
+            "--timeout",
+            "15",
+            "--json",
+        ],
+    );
+    assert!(out_loop.status.success(), "{}", stderr(&out_loop));
+    let looped: Json = serde_json::from_str(&stdout(&out_loop)).unwrap();
+
+    let s_rounds = single["metrics"]["rounds"].as_u64().unwrap();
+    let s_ms = single["metrics"]["ms"].as_u64().unwrap();
+    let s_tokens = single["metrics"]["est_tokens"].as_u64().unwrap();
+    let l_rounds = looped["metrics"]["rounds"].as_u64().unwrap();
+    let l_ms = looped["metrics"]["ms"].as_u64().unwrap();
+    let l_tokens = looped["metrics"]["est_tokens"].as_u64().unwrap();
+    assert_eq!(s_rounds, 1);
+    assert_eq!(l_rounds, 2);
+    assert_eq!(single["stopped_reason"], "done");
+    assert_eq!(looped["stopped_reason"], "done");
+    assert!(s_ms > 0 && l_ms > 0, "wall ms must be measured: single={s_ms} loop={l_ms}");
+    assert!(l_tokens > s_tokens, "until-done does more work only on gaps: single={s_tokens} loop={l_tokens}");
+    eprintln!(
+        "BENCH single_round: rounds={s_rounds} ms={s_ms} est_tokens={s_tokens}; until_done: rounds={l_rounds} ms={l_ms} est_tokens={l_tokens}"
+    );
 }
