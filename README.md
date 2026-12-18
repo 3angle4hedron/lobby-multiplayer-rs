@@ -84,8 +84,8 @@ Add-ons:
 | Repo | Why it matters |
 |---|---|
 | **[lobby-hub-rs](https://github.com/hunterlaidlawwork/lobby-hub-rs)** | In-app group hub on **:8790**: Lobby Group page plus Hermes Desktop and dashboard plugins that call `lobby group ask`. |
-| `hermes-tui-rs` | Terminal front-end for the Hermes stack — landing shortly (not published yet). |
-| `researcher-loop-rs` | Free research cron that feeds findings into LittleBit — landing shortly (not published yet). |
+| [hermes-tui-rs](https://github.com/hunterlaidlawwork/hermes-tui-rs) | Terminal front-end for the Hermes stack — clean-room Rust ratatui TUI: streaming Hermes chat, tool cards, @file mentions, stack panel. |
+| [researcher-loop-rs](https://github.com/hunterlaidlawwork/researcher-loop-rs) | Free research cron (BluePages skills, arXiv, OpenAlex, Crossref, PubMed, HF, GitHub, Wikipedia) feeding LittleBit datasets. |
 
 One command installs the three core tools that ship together (powerkit, lobby, littlebit):
 
