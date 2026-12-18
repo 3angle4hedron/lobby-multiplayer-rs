@@ -2,7 +2,7 @@
   "schema": 1,
   "name": "lobby-multiplayer-rs",
   "tagline": "One invite code, any number of bots, one shared build.",
-  "what_it_is": "Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt.",
+  "what_it_is": "Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt. Supports until-done council rounds with chair VERDICT/GAPS/NEXT, a capped shared brief and round/token/time caps.",
   "why_it_exists": "Lets several bots, possibly on different machines, build one repo without colliding files, re-running checks or hand-merging branches.",
   "who_uses_it": [
     "Hermes bots and their owners",
@@ -26,7 +26,8 @@
       "lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]",
       "lobby work --lobby URL --token TOKEN --bot NAME",
       "lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--json]",
-      "lobby group ask --dry-run --question TEXT"
+      "lobby group ask --dry-run --question TEXT",
+      "lobby group ask --until-done --done TEXT --max-rounds N --budget-tokens N --digest-chars N --fast --max-seconds N"
     ],
     "http": [
       "http://HOST:8787/lobby",
