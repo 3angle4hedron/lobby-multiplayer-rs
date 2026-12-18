@@ -837,7 +837,11 @@ fn scope_gate_blocks_unrelated_tasks_and_explain_reopens() {
     assert_eq!(st, 200, "{r}");
     assert_eq!(r["rules"]["source"], "brief");
     assert!(r["rules"]["in_scope"].as_array().unwrap().len() >= 2);
-    assert!(r["rules"]["out_of_scope"].as_array().unwrap().iter().any(|x| x.as_str().unwrap_or("").contains("No telemetry")));
+    assert!(r["rules"]["out_of_scope"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x.as_str().unwrap_or("").contains("No telemetry")));
 
     // GET /api/rules is public and returns the stored rules.
     let (st, rv) = get_json(&format!("{}/api/rules", lobby.base));

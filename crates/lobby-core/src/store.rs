@@ -141,11 +141,7 @@ impl Store {
                 s.query_map([], |r| r.get::<_, String>(1)).ok().map(|it| it.filter_map(|x| x.ok()).collect())
             })
             .unwrap_or_default();
-        for (name, decl) in [
-            ("scope_verdict", "TEXT"),
-            ("scope_reason", "TEXT"),
-            ("scope_rationale", "TEXT"),
-        ] {
+        for (name, decl) in [("scope_verdict", "TEXT"), ("scope_reason", "TEXT"), ("scope_rationale", "TEXT")] {
             if !cols.iter().any(|c| c == name) {
                 let _ = conn.execute(&format!("ALTER TABLE tasks ADD COLUMN {name} {decl}"), []);
             }

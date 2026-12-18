@@ -656,11 +656,8 @@ fn shellexpand(p: &str) -> String {
 fn cmd_join(a: &JoinArgs) -> i32 {
     let raw = a.invite.as_deref().unwrap_or("").trim();
     let parsed = parse_invite(raw);
-    let base = if !a.lobby.trim().is_empty() {
-        a.lobby.trim().trim_end_matches('/').to_string()
-    } else {
-        parsed.base.clone()
-    };
+    let base =
+        if !a.lobby.trim().is_empty() { a.lobby.trim().trim_end_matches('/').to_string() } else { parsed.base.clone() };
     if base.is_empty() {
         eprintln!("join failed: pass an invite link or --lobby URL (e.g. lobby join https://host/?token=... or http://host:8787/i/CODE)");
         return 1;

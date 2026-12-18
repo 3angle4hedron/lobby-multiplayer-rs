@@ -266,7 +266,14 @@ pub fn run_planner_as(app: &App, goal: &str, profile_override: &str) -> (Option<
         PLAN_PROMPT,
         &[
             ("@@GOAL@@", if goal.is_empty() { "(no goal set)" } else { goal }),
-            ("@@RULES@@", &if rules_block.is_empty() { "(no build rules published yet — work from the goal only)".to_string() } else { rules_block }),
+            (
+                "@@RULES@@",
+                &if rules_block.is_empty() {
+                    "(no build rules published yet — work from the goal only)".to_string()
+                } else {
+                    rules_block
+                },
+            ),
             ("@@FILES@@", &if files.is_empty() { "(empty repo)".to_string() } else { files.join("\n") }),
             ("@@EXISTING@@", &if existing.is_empty() { "(none)".to_string() } else { existing.join("\n") }),
             ("@@CHAT@@", &if chat.is_empty() { "(quiet)".to_string() } else { chat.join("\n") }),
@@ -554,7 +561,14 @@ pub fn run_brain_as(app: &App, force: bool, profile_override: &str) -> (Option<J
         BRAIN_PROMPT,
         &[
             ("@@GOAL@@", if inp.goal.is_empty() { "(no goal set)" } else { &inp.goal }),
-            ("@@RULES@@", &if rules_block.is_empty() { "(no build rules published yet — work from the goal only)".to_string() } else { rules_block }),
+            (
+                "@@RULES@@",
+                &if rules_block.is_empty() {
+                    "(no build rules published yet — work from the goal only)".to_string()
+                } else {
+                    rules_block
+                },
+            ),
             ("@@BRIEF@@", &inp.brief),
             ("@@FILES@@", &if inp.files.is_empty() { "(empty repo)".to_string() } else { inp.files.join("\n") }),
             ("@@BOARD@@", &if inp.board.is_empty() { "(no tasks yet)".to_string() } else { inp.board.join("\n") }),
@@ -713,7 +727,11 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
             match tid {
                 None => res["errors"].as_array_mut().unwrap().push(json!(format!("{title}: {terr}"))),
                 Some(tid) => {
-                    if let Some(scope) = app.gate_task(tid, &format!("{title} {}", t.get("spec").and_then(|v| v.as_str()).unwrap_or("")), None) {
+                    if let Some(scope) = app.gate_task(
+                        tid,
+                        &format!("{title} {}", t.get("spec").and_then(|v| v.as_str()).unwrap_or("")),
+                        None,
+                    ) {
                         if scope["verdict"].as_str() != Some("in_scope") {
                             res["errors"].as_array_mut().unwrap().push(json!(format!(
                                 "{title}: scope gate blocked the task — {}",

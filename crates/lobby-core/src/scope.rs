@@ -9,12 +9,12 @@
 use serde_json::{json, Map, Value as Json};
 
 const STOPWORDS: &[&str] = &[
-    "the", "and", "for", "with", "this", "that", "from", "into", "are", "was", "were", "you", "your", "our",
-    "all", "any", "can", "will", "should", "must", "have", "has", "had", "but", "not", "only", "also", "its",
-    "their", "them", "there", "then", "than", "when", "where", "what", "which", "who", "how", "why", "use",
-    "using", "new", "make", "add", "get", "set", "put", "one", "two", "via", "per", "out", "off", "about",
-    "work", "build", "thing", "same", "other", "each", "every", "keep", "need", "needs", "does", "did",
-    "done", "just", "like", "more", "most", "some", "such", "over", "under", "between", "within", "without",
+    "the", "and", "for", "with", "this", "that", "from", "into", "are", "was", "were", "you", "your", "our", "all",
+    "any", "can", "will", "should", "must", "have", "has", "had", "but", "not", "only", "also", "its", "their", "them",
+    "there", "then", "than", "when", "where", "what", "which", "who", "how", "why", "use", "using", "new", "make",
+    "add", "get", "set", "put", "one", "two", "via", "per", "out", "off", "about", "work", "build", "thing", "same",
+    "other", "each", "every", "keep", "need", "needs", "does", "did", "done", "just", "like", "more", "most", "some",
+    "such", "over", "under", "between", "within", "without",
 ];
 
 fn push_unique(out: &mut Vec<String>, s: &str) {
@@ -47,9 +47,23 @@ fn field_strings(v: &Json, keys: &[&str]) -> Vec<String> {
 
 fn looks_negative(s: &str) -> bool {
     let t = s.trim().to_ascii_lowercase();
-    ["no ", "not ", "do not", "don't", "never ", "out of scope", "exclude", "without ", "avoid ", "forbid", "must not", "off limits", "prohibited"]
-        .iter()
-        .any(|p| t.starts_with(p))
+    [
+        "no ",
+        "not ",
+        "do not",
+        "don't",
+        "never ",
+        "out of scope",
+        "exclude",
+        "without ",
+        "avoid ",
+        "forbid",
+        "must not",
+        "off limits",
+        "prohibited",
+    ]
+    .iter()
+    .any(|p| t.starts_with(p))
 }
 
 fn looks_positive_constraint(s: &str) -> bool {
@@ -268,7 +282,11 @@ fn tokens(text: &str) -> Vec<String> {
 }
 
 fn arr(rules: &Json, key: &str) -> Vec<String> {
-    rules.get(key).and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    rules
+        .get(key)
+        .and_then(|x| x.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
 }
 
 fn corpus(rules: &Json) -> Vec<String> {
@@ -316,8 +334,20 @@ fn matches_rule(text_norm: &str, text_tokens: &[String], rule: &str) -> bool {
 fn strip_negative_prefix(rule: &str) -> String {
     let t = rule.trim().to_ascii_lowercase();
     for p in [
-        "must not ", "out of scope:", "out of scope ", "do not ", "don't ", "never ", "without ", "exclude ",
-        "avoid ", "forbid ", "prohibited: ", "off limits: ", "no ", "not ",
+        "must not ",
+        "out of scope:",
+        "out of scope ",
+        "do not ",
+        "don't ",
+        "never ",
+        "without ",
+        "exclude ",
+        "avoid ",
+        "forbid ",
+        "prohibited: ",
+        "off limits: ",
+        "no ",
+        "not ",
     ] {
         if let Some(rest) = t.strip_prefix(p) {
             return rest.trim().to_string();
@@ -425,7 +455,11 @@ pub fn check_scope(rules: Option<&Json>, proposal: &str, rationale: Option<&str>
     }
     if in_match.is_empty() {
         if !has_rationale {
-            let target = rules.get("goal").and_then(|x| x.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or("the build rules");
+            let target = rules
+                .get("goal")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("the build rules");
             return make(
                 "needs_explanation",
                 format!("out of scope: proposal does not match any in_scope rule or artifact of '{target}' — explain how it relates to the build (send rationale)"),
@@ -475,7 +509,8 @@ pub fn check_scope(rules: Option<&Json>, proposal: &str, rationale: Option<&str>
 /// Compact rules prompt block for planner / brain / worker prompts.
 pub fn rules_prompt_block(rules: Option<&Json>) -> String {
     let Some(r) = rules else { return String::new() };
-    let mut s = String::from("BUILD RULES (scope gate — everyone works on this same build; unrelated work is rejected):\n");
+    let mut s =
+        String::from("BUILD RULES (scope gate — everyone works on this same build; unrelated work is rejected):\n");
     if let Some(g) = r.get("goal").and_then(|x| x.as_str()).filter(|g| !g.trim().is_empty()) {
         s.push_str(&format!("RULE GOAL: {g}\n"));
     }

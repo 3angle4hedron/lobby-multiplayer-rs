@@ -479,11 +479,8 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 Some(tid) => {
                     let title = body["title"].as_str().unwrap_or("");
                     let spec = body["spec"].as_str().unwrap_or("");
-                    let rationale = body
-                        .get("rationale")
-                        .and_then(|v| v.as_str())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty());
+                    let rationale =
+                        body.get("rationale").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
                     let outcome = app.gate_task(tid, &format!("{title} {spec}"), rationale);
                     match outcome {
                         None => send_json(req, 200, Some(json!({"id": tid}))),
@@ -573,14 +570,22 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 return err_json(req, 400, "rationale is required: explain how the task relates to the build rules");
             }
             if app.rules().is_none() {
-                return err_json(req, 409, "no build rules published on this board yet — host must PUT /api/rules first");
+                return err_json(
+                    req,
+                    409,
+                    "no build rules published on this board yet — host must PUT /api/rules first",
+                );
             }
             let row = { app.store.lock().unwrap().get_task(tid) };
             let Some(row) = row else {
                 return err_json(req, 404, format!("no task #{tid}"));
             };
             if matches!(row["state"].as_str(), Some("merged" | "submitted")) {
-                return err_json(req, 409, format!("task #{tid} is {}; explanations only apply to open or blocked tasks", row["state"]));
+                return err_json(
+                    req,
+                    409,
+                    format!("task #{tid} is {}; explanations only apply to open or blocked tasks", row["state"]),
+                );
             }
             let proposal = format!("{} {}", row["title"].as_str().unwrap_or(""), row["spec"].as_str().unwrap_or(""));
             let out = app.scope_check(&proposal, Some(&rationale));

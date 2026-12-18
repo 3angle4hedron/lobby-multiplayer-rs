@@ -152,9 +152,7 @@ impl App {
     }
 
     pub fn scope_log(&self) -> Vec<Json> {
-        self.meta_get("scope_log")
-            .and_then(|s| serde_json::from_str::<Vec<Json>>(&s).ok())
-            .unwrap_or_default()
+        self.meta_get("scope_log").and_then(|s| serde_json::from_str::<Vec<Json>>(&s).ok()).unwrap_or_default()
     }
 
     fn append_scope_log(&self, entry: Json) {
