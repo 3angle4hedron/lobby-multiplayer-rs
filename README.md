@@ -516,3 +516,29 @@ MIT, see [LICENSE](LICENSE). Your own repositories and state directories are nev
 repository and are not covered by it.
 
 README presentation inspired by [@noname-tools/noname](https://github.com/noname-tools/noname). Not affiliated.
+
+## Credits
+
+Thank you to everyone whose work this part stands on.
+
+**Upstream and inspiration**
+
+- **Rust, Cargo, clippy and rustfmt** — the Rust Project Developers and contributors (rust-lang.org); everything here is Rust.
+- [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) — the Hermes Agent gateway, CLI, protocol and docs this part plugs into; thank you to Nous Research and every Hermes contributor.
+- [noname-tools/noname](https://github.com/noname-tools/noname) — the Hermes stack's README presentation is inspired by it; not affiliated, and no code was copied.
+- [hunterlaidlawwork/hermes-stack](https://github.com/hunterlaidlawwork/hermes-stack) — the umbrella manifest, install order and stack contract this part lives in; thank you, Hunter.
+
+**Direct dependencies** (`Cargo.toml`; versions from `Cargo.lock`)
+
+| Crate | Version | Used for | Thanks |
+|---|---|---|---|
+| [base64](https://github.com/marshallpierce/rust-base64) | 0.22 | base64 encode/decode | Marshall Pierce and contributors |
+| [clap](https://github.com/clap-rs/clap) | 4.6 | argument parsing | the clap-rs contributors |
+| [rusqlite](https://github.com/rusqlite/rusqlite) | 0.44 | SQLite bindings | the rusqlite contributors |
+| [serde_json](https://github.com/serde-rs/json) | 1.0 | JSON parsing and writing | Erick Tryzelaar, David Tolnay and contributors |
+| [tiny_http](https://github.com/tiny-http/tiny-http) | 0.12 | small embedded HTTP server | the tiny-http contributors |
+| [ureq](https://github.com/algesten/ureq) | 2.12 | blocking HTTP client | Martin Algesten and contributors |
+
+**AI-assisted:** Anthropic Claude via the Claude Code CLI (`claude -p`), OpenAI Codex CLI (`codex exec`), and DeepSeek (`deepseek/deepseek-v4.1-flash-1214` via OpenRouter) for delegated parts — run under the ENI/Hermes Agent profile and Hermes Powerkit tooling. Thank you to Anthropic, OpenAI, DeepSeek and Nous Research.
+
+People and roles: [CONTRIBUTORS.md](CONTRIBUTORS.md).
