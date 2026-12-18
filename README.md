@@ -193,6 +193,8 @@ through the invite, task, brief, idea, worker and merge steps with a throwaway r
 
 ## Quick start
 
+### Install
+
 ```sh
 git clone https://github.com/hunterlaidlawwork/lobby-multiplayer-rs.git
 cd lobby-multiplayer-rs
