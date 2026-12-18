@@ -67,14 +67,66 @@ the client and the worker: no Python runtime, no database server. New here? Star
 - **Planner, master brain, auto mode** — optional and validated through the same task rules; auto `done` is evidence-gated.
 - **Group ask, cheaply** — `lobby group ask` scores Hermes profiles without an LLM, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, writes a receipt.
 
-## How it fits the stack
+## Get the whole stack
 
-| Tool | What it is | How it plugs in |
-|---|---|---|
-| **[hermes-powerkit](https://github.com/hunterlaidlawwork/hermes-powerkit)** | Hermes setup, skills and focused profiles | Builds the profiles (`repo-engineer`, `researcher`, `local-models`, …), each with a focused SOUL and skills; `build-agents` installs the shared stack |
-| **lobby-multiplayer-rs** (this repo) | Hosted board, gate and worker in one Rust binary | Runs the shared build. A worker runs as one of those profiles with `--profile NAME` (or `LOBBY_PROFILE`), routing its agent call through `hermes -p NAME chat -q "<prompt>" -Q`; the host's planner and master brain accept the same `--profile` |
-| **[littlebit-hermes-rs](https://github.com/hunterlaidlawwork/littlebit-hermes-rs)** | Local skill runtime + hub | Hot-loads the shared skills, abstains until trained, and distills a profile's skills into evaluated local muscle memory for repeat tasks |
-| **[lobby-hub-rs](https://github.com/hunterlaidlawwork/lobby-hub-rs)** | Lobby Group page for Hermes Desktop, the dashboard and Android | Calls `lobby group ask` and shows the plan, each answer, peer asks, the chair verdict and the receipt |
+Four core Rust repos work together; each covers a different job. Optional add-ons plug into the
+same profiles, keys and receipts.
+
+| Repo | Why it matters |
+|---|---|
+| **[hermes-powerkit](https://github.com/hunterlaidlawwork/hermes-powerkit)** | Setup and orchestration: `setup` writes the merged SOUL and working rules, consolidates skills, builds focused profiles (`new-profile`, `build-agents`), flips the token ON/OFF switch, runs the hub on **:8788** and the egui app. |
+| **[littlebit-hermes-rs](https://github.com/hunterlaidlawwork/littlebit-hermes-rs)** | Per-profile tiny local models: builds and verifies a pack from each Powerkit profile, compounds packs, distills a dataset and serves tiny models multi-seat (`littlebit multi`). |
+| **[lobby-multiplayer-rs](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs)** | Multi-agent build board: atomic claims, fenced worktrees, one gate to `main`, and `lobby group ask` with auto effort, peer asks and a chaired synthesis. |
+| **[free-council-rs](https://github.com/hunterlaidlawwork/free-council-rs)** | Tracks free LLM providers and models daily, serves a phone page that pastes keys into `~/.hermes/.env`, pins seats as Hermes profiles and runs parallel councils across free seats. |
+
+Add-ons:
+
+| Repo | Why it matters |
+|---|---|
+| **[lobby-hub-rs](https://github.com/hunterlaidlawwork/lobby-hub-rs)** | In-app group hub on **:8790**: Lobby Group page plus Hermes Desktop and dashboard plugins that call `lobby group ask`. |
+| `hermes-tui-rs` | Terminal front-end for the Hermes stack — landing shortly (not published yet). |
+| `researcher-loop-rs` | Free research cron that feeds findings into LittleBit — landing shortly (not published yet). |
+
+One command installs the three core tools that ship together (powerkit, lobby, littlebit):
+
+```sh
+git clone https://github.com/hunterlaidlawwork/hermes-powerkit ~/projects/hermes-powerkit
+cd ~/projects/hermes-powerkit
+./install-stack.sh          # builds powerkit, then setup builds lobby + littlebit and wires skills
+hermes-powerkit setup       # SOUL, rules, skills, config, plugins, LSP — asks where files go
+```
+
+Or install each repo by hand, then wire them with `hermes-powerkit setup`:
+
+```sh
+# 1. hermes-powerkit — setup, orchestration, hub :8788, egui app, token switch
+git clone https://github.com/hunterlaidlawwork/hermes-powerkit ~/projects/hermes-powerkit
+cd ~/projects/hermes-powerkit && cargo build --release
+install -m755 target/release/hermes-powerkit ~/.local/bin/hermes-powerkit
+
+# 2. littlebit-hermes-rs — packs, distillation, multi-seat tiny models
+git clone https://github.com/hunterlaidlawwork/littlebit-hermes-rs ~/projects/littlebit-hermes-rs
+cd ~/projects/littlebit-hermes-rs && ./install.sh
+
+# 3. lobby-multiplayer-rs — multi-agent board + lobby group ask
+git clone https://github.com/hunterlaidlawwork/lobby-multiplayer-rs ~/projects/lobby-multiplayer-rs
+cd ~/projects/lobby-multiplayer-rs && ./install.sh
+
+# 4. free-council-rs — free LLM tracker, phone key page, councils
+git clone https://github.com/hunterlaidlawwork/free-council-rs ~/projects/free-council-rs
+cd ~/projects/free-council-rs && ./install.sh
+
+# 5. lobby-hub-rs (add-on) — in-app group hub on :8790
+git clone https://github.com/hunterlaidlawwork/lobby-hub-rs ~/projects/lobby-hub-rs
+cd ~/projects/lobby-hub-rs && ./install.sh
+
+hermes-powerkit setup       # wire Hermes: SOUL, rules, skills, profiles, config
+```
+
+Checks: `littlebit --root ~/.local/share/littlebit packs verify` and
+`curl -sS http://127.0.0.1:8790/health`.
+
+With a Powerkit profile on the worker:
 
 ```sh
 # one focused powerkit profile per worker
