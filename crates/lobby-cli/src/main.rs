@@ -51,6 +51,10 @@ enum Cmd {
     Requeue(RequeueArgs),
     /// print the board
     Status(StatusArgs),
+    /// show the planner / master brain / auto mode toggles
+    Toggles(TogglesArgs),
+    /// switch a toggle: `lobby toggle planner|brain|auto on|off`
+    Toggle(ToggleArgs),
     /// run one Hermes bot in the lobby
     Work(WorkCliArgs),
     /// ask a group of Hermes profiles one question (auto-selected, effort-scaled, peer asks)
@@ -175,8 +179,8 @@ struct UpArgs {
     planner_cmd: String,
     #[arg(long, default_value_t = 600)]
     plan_timeout: u64,
-    /// run the master brain loop (judges ideas, adds tasks)
-    #[arg(long)]
+    /// legacy flag kept for compatibility: the master brain loop is on by default
+    #[arg(long, conflicts_with = "no_brain")]
     brain: bool,
     /// test hook: brain command (prompt on stdin, JSON out)
     #[arg(long, default_value = "")]
@@ -188,9 +192,18 @@ struct UpArgs {
     profile: String,
     #[arg(long, default_value_t = 20.0)]
     brain_interval: f64,
-    /// auto mode: when the board runs dry the brain proposes the next tasks by itself
-    #[arg(long)]
+    /// legacy flag kept for compatibility: auto mode is on by default
+    #[arg(long, conflicts_with = "no_auto")]
     auto: bool,
+    /// start with the planner disabled (it is on by default; toggle at runtime with `lobby toggle planner on`)
+    #[arg(long)]
+    no_planner: bool,
+    /// start with the master brain disabled (it is on by default; toggle with `lobby toggle brain on`)
+    #[arg(long)]
+    no_brain: bool,
+    /// start with auto mode disabled (it is on by default; toggle with `lobby toggle auto on`)
+    #[arg(long)]
+    no_auto: bool,
     /// extra auto passes bought by each resume (default 1; rounds_used is cumulative)
     #[arg(long, default_value_t = 1)]
     auto_resume_rounds: i64,
@@ -283,6 +296,22 @@ struct IdeaArgs {
 struct AutoResumeArgs {
     #[command(flatten)]
     lt: LobbyToken,
+}
+
+#[derive(Args)]
+struct TogglesArgs {
+    #[arg(long)]
+    lobby: String,
+}
+
+#[derive(Args)]
+struct ToggleArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    /// planner, brain or auto
+    name: String,
+    /// on or off
+    state: String,
 }
 
 #[derive(Args)]
@@ -440,7 +469,7 @@ fn cmd_up(a: UpArgs) -> i32 {
     }
     if a.auto && verify.is_empty() {
         eprintln!(
-            "lobby: --auto needs --verify — a 'done' verdict is only accepted when --verify passes on main, so without one auto mode has no proof to stop on"
+            "lobby: --auto needs --verify — a 'done' verdict is only accepted when --verify passes on main, so without one auto mode has no proof to stop on (or start with --no-auto)"
         );
         return 2;
     }
@@ -486,6 +515,9 @@ fn cmd_up(a: UpArgs) -> i32 {
     let state = std::fs::canonicalize(&state).unwrap_or(state);
     chmod(&state, 0o700);
 
+    let planner_enabled = !a.no_planner;
+    let brain_enabled = a.brain || !a.no_brain;
+    let auto_mode = a.auto || !a.no_auto;
     let cfg = Config {
         name: a.name.clone(),
         goal: a.goal.clone(),
@@ -500,15 +532,17 @@ fn cmd_up(a: UpArgs) -> i32 {
         host_writes_only: a.host_writes_only,
         max_body: 12 * 1024 * 1024,
         state_dir: state.clone(),
+        planner_enabled,
         planner_bin: a.planner_bin.clone(),
         planner_cmd: a.planner_cmd.clone(),
         planner_profile: profile.clone(),
         plan_timeout: a.plan_timeout,
+        brain_enabled,
         brain_bin: a.brain_bin.clone(),
         brain_cmd: a.brain_cmd.clone(),
         brain_profile: profile,
         brain_interval: a.brain_interval.max(1.0),
-        auto_mode: a.auto,
+        auto_mode,
         auto_rounds: a.auto_rounds.max(1),
         auto_resume_rounds: a.auto_resume_rounds.max(1),
     };
@@ -578,8 +612,14 @@ fn cmd_up(a: UpArgs) -> i32 {
 
     let app = Arc::new(app);
     lobby_brain::spawn_integrator(app.clone());
-    if a.brain || !a.brain_cmd.is_empty() || a.auto {
-        lobby_brain::spawn_brain(app.clone());
+    // Always spawn the brain loop: the runtime toggles decide what each tick does, so switching
+    // the brain or auto mode back on resumes without a restart.
+    lobby_brain::spawn_brain(app.clone());
+    let tg = app.toggles();
+    let brain_on = tg["brain"].as_bool().unwrap_or(false);
+    let auto_on = tg["auto_mode"].as_bool().unwrap_or(false);
+    let planner_on = tg["planner"].as_bool().unwrap_or(false);
+    if brain_on {
         println!(
             "[lobby] master brain on: every {:.0}s via {}",
             app.cfg.brain_interval,
@@ -593,13 +633,21 @@ fn cmd_up(a: UpArgs) -> i32 {
                 app.cfg.brain_cmd.clone()
             }
         );
+    } else {
+        println!("[lobby] master brain: off — turn it on with `lobby toggle brain on`");
     }
-    if app.cfg.auto_mode {
+    if auto_on {
         println!(
             "[lobby] auto mode: on — when the board runs dry the brain proposes the next tasks (up to {} passes, then done/stalled/paused)",
             app.cfg.auto_rounds
         );
+    } else {
+        println!("[lobby] auto mode: off — turn it on with `lobby toggle auto on`");
     }
+    if !planner_on {
+        println!("[lobby] planner: off — turn it on with `lobby toggle planner on`");
+    }
+    println!("[lobby] toggles: planner {}, brain {}, auto {} — GET/POST /api/toggles or `lobby toggles` / `lobby toggle planner|brain|auto on|off`", if planner_on { "ON" } else { "off" }, if brain_on { "ON" } else { "off" }, if auto_on { "ON" } else { "off" });
 
     let base = if a.advertise.is_empty() {
         lobby_http::advertise_url(&a.host, a.port)
@@ -1064,6 +1112,9 @@ fn cmd_status(a: &StatusArgs) -> i32 {
         online,
         bots.len()
     );
+    if s["toggles"].is_object() {
+        println!("toggles:   {}", toggles_line(&s["toggles"]));
+    }
     for t in s["tasks"].as_array().cloned().unwrap_or_default() {
         let extra = match t["claimant"].as_str() {
             Some(c) if !c.is_empty() => format!(" → {c}"),
@@ -1081,6 +1132,62 @@ fn cmd_status(a: &StatusArgs) -> i32 {
             .unwrap_or_default();
         println!("  #{:<3} {:<9} [{}]{}  {}{}", t["id"], state, touches, extra, t["title"].as_str().unwrap_or(""), err);
     }
+    0
+}
+
+fn toggle_key(name: &str) -> Option<&'static str> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "planner" | "plan" => Some("planner"),
+        "brain" | "master-brain" | "master_brain" => Some("brain"),
+        "auto" | "auto-mode" | "auto_mode" => Some("auto_mode"),
+        _ => None,
+    }
+}
+
+fn toggle_value(state: &str) -> Option<bool> {
+    match state.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Some(true),
+        "off" | "false" | "0" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn toggles_line(v: &Json) -> String {
+    let onoff = |k: &str| if v[k].as_bool().unwrap_or(false) { "ON" } else { "off" };
+    format!("planner: {}   master brain: {}   auto mode: {}", onoff("planner"), onoff("brain"), onoff("auto_mode"))
+}
+
+fn cmd_toggles(a: &TogglesArgs) -> i32 {
+    let (st, r) = client::req(&a.lobby, "GET", "/api/toggles", None, None, 15);
+    if st != 200 || r.is_none() {
+        eprintln!("toggles failed: {st}");
+        return 1;
+    }
+    let v = r.unwrap_or(Json::Null);
+    println!("toggles — {}", toggles_line(&v));
+    let d = &v["defaults"];
+    if d.is_object() {
+        println!("defaults — {}", toggles_line(d));
+    }
+    0
+}
+
+fn cmd_toggle(a: &ToggleArgs) -> i32 {
+    let Some(key) = toggle_key(&a.name) else {
+        eprintln!("toggle failed: name must be planner, brain or auto (got {:?})", a.name);
+        return 2;
+    };
+    let Some(val) = toggle_value(&a.state) else {
+        eprintln!("toggle failed: state must be on or off (got {:?})", a.state);
+        return 2;
+    };
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/toggles", Some(&a.lt.token), Some(&json!({ key: val })), 15);
+    if st != 200 {
+        eprintln!("toggle failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let v = r.unwrap_or(Json::Null);
+    println!("{key}: {} — {}", if val { "ON" } else { "off" }, toggles_line(&v));
     0
 }
 
@@ -1151,6 +1258,8 @@ fn main() {
         Cmd::Room(a) => cmd_room(&a),
         Cmd::Requeue(a) => cmd_requeue(&a),
         Cmd::Status(a) => cmd_status(&a),
+        Cmd::Toggles(a) => cmd_toggles(&a),
+        Cmd::Toggle(a) => cmd_toggle(&a),
         Cmd::Work(a) => cmd_work(a),
         Cmd::Group(a) => cmd_group(a),
     };
@@ -1190,5 +1299,72 @@ mod tests {
         let p = parse_invite("ABCDEF");
         assert_eq!(p.code.as_deref(), Some("ABCDEF"));
         assert_eq!(p.base, "");
+    }
+
+    #[test]
+    fn toggle_cli_parses_and_maps_names() {
+        // `lobby toggle planner|brain|auto on|off --lobby URL --token T`
+        let cli = Cli::try_parse_from([
+            "lobby",
+            "toggle",
+            "planner",
+            "off",
+            "--lobby",
+            "http://127.0.0.1:8787",
+            "--token",
+            "tok",
+        ])
+        .expect("toggle parses");
+        match cli.cmd {
+            Cmd::Toggle(t) => {
+                assert_eq!(toggle_key(&t.name), Some("planner"));
+                assert_eq!(toggle_value(&t.state), Some(false));
+                assert_eq!(t.lt.lobby, "http://127.0.0.1:8787");
+                assert_eq!(t.lt.token, "tok");
+            }
+            _ => panic!("expected toggle"),
+        }
+        let cli = Cli::try_parse_from(["lobby", "toggle", "auto", "on", "--lobby", "u", "--token", "t"]).unwrap();
+        match cli.cmd {
+            Cmd::Toggle(t) => {
+                assert_eq!((toggle_key(&t.name), toggle_value(&t.state)), (Some("auto_mode"), Some(true)))
+            }
+            _ => panic!("expected toggle"),
+        }
+        let cli = Cli::try_parse_from(["lobby", "toggles", "--lobby", "http://x:8787"]).unwrap();
+        assert!(matches!(cli.cmd, Cmd::Toggles(_)));
+        assert_eq!(toggle_key("auto"), Some("auto_mode"));
+        assert_eq!(toggle_key("brain"), Some("brain"));
+        assert_eq!(toggle_key("nope"), None);
+        assert_eq!(toggle_value("maybe"), None);
+
+        // `up` accepts the new disable flags and the legacy --brain / --auto flags.
+        let cli = Cli::try_parse_from([
+            "lobby",
+            "up",
+            "--repo",
+            ".",
+            "--no-planner",
+            "--no-brain",
+            "--no-auto",
+            "--port",
+            "1",
+        ])
+        .unwrap();
+        match cli.cmd {
+            Cmd::Up(a) => {
+                assert!(a.no_planner && a.no_brain && a.no_auto);
+                assert!(!a.brain && !a.auto);
+            }
+            _ => panic!("expected up"),
+        }
+        let cli = Cli::try_parse_from(["lobby", "up", "--repo", ".", "--brain", "--auto"]).unwrap();
+        match cli.cmd {
+            Cmd::Up(a) => assert!(a.brain && a.auto && !a.no_brain && !a.no_auto),
+            _ => panic!("expected up"),
+        }
+        // legacy flags cannot be combined with their --no- counterpart
+        assert!(Cli::try_parse_from(["lobby", "up", "--repo", ".", "--brain", "--no-brain"]).is_err());
+        assert!(Cli::try_parse_from(["lobby", "up", "--repo", ".", "--auto", "--no-auto"]).is_err());
     }
 }

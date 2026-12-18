@@ -234,6 +234,9 @@ pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
 /// Planner pass with an optional per-request profile override (empty falls back to the
 /// lobby's configured `planner_profile`).
 pub fn run_planner_as(app: &App, goal: &str, profile_override: &str) -> (Option<Vec<Json>>, String) {
+    if !app.planner_enabled() {
+        return (None, "planner is off for this lobby — turn it on with POST /api/toggles {\"planner\": true}".into());
+    }
     let files = files_list(app, 400);
     let existing: Vec<String> = app
         .store
@@ -498,8 +501,7 @@ fn brain_inputs(app: &App) -> BrainInputs {
     let busy: i64 =
         ["open", "claimed", "submitted", "blocked"].iter().map(|s| counts.get(*s).copied().unwrap_or(0)).sum();
     let auto_state_ok = !matches!(ameta_state.as_deref(), Some("done" | "stalled" | "paused"));
-    let auto_ready =
-        app.cfg.auto_mode && auto_state_ok && rounds_used < app.cfg.auto_rounds + rounds_bonus && busy == 0;
+    let auto_ready = app.auto_mode() && auto_state_ok && rounds_used < app.cfg.auto_rounds + rounds_bonus && busy == 0;
 
     BrainInputs {
         goal: lob["goal"].as_str().unwrap_or("").to_string(),
@@ -550,6 +552,10 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
 /// Brain pass with an optional per-request profile override (empty falls back to the
 /// lobby's configured `brain_profile`).
 pub fn run_brain_as(app: &App, force: bool, profile_override: &str) -> (Option<Json>, String) {
+    if !app.brain_enabled() {
+        // Disabled: skip silently — no agent call, no error event.
+        return (Some(json!({"skipped": true, "disabled": true})), String::new());
+    }
     let inp = brain_inputs(app);
     let auto = inp.auto_ready && inp.ideas.is_empty() && inp.merged.is_empty();
     if inp.ideas.is_empty() && inp.merged.is_empty() && !force && !auto {
@@ -623,6 +629,8 @@ pub fn run_brain_as(app: &App, force: bool, profile_override: &str) -> (Option<J
             done_refused = "done only counts on an auto pass (board idle, no idea and no merge waiting) — judge the waiting idea or propose the tasks".into();
         } else if inp.counts.get("merged").copied().unwrap_or(0) < 1 {
             done_refused = "nothing has merged yet — there is no build to call done".into();
+        } else if app.cfg.verify.trim().is_empty() {
+            done_refused = "no --verify is configured — auto mode cannot prove the build is done".into();
         } else {
             let vout = verify_main(app);
             if !vout.is_empty() {
@@ -848,6 +856,10 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
 /// One tick of the brain loop with the non-blocking `BRAIN_LOCK` (Python `brain_tick`).
 /// Returns false when the lock is held (a pass is already running).
 pub fn brain_tick(app: &App, force: bool) -> bool {
+    if !app.brain_enabled() {
+        // Toggled off: do nothing at all (no lock taken, no event, no log line).
+        return false;
+    }
     let guard = match app.brain_lock.try_lock() {
         Ok(g) => g,
         Err(_) => return false,

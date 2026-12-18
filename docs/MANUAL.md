@@ -102,8 +102,9 @@ What `lobby up` checks before it serves:
 - `--repo` is a git working tree with **no uncommitted changes** (`git status --porcelain` empty).
 - The repo has a pushable `origin` (or you pass `--repo-url URL`). Workers clone that URL and push
   branches to it; the host pushes `main`.
-- `--gate-verify-only` and `--host-writes-only` refuse to start without `--verify`, and `--auto`
-  refuses to start without `--verify`.
+- `--gate-verify-only` and `--host-writes-only` refuse to start without `--verify`, and passing
+  `--auto` explicitly refuses to start without `--verify` (a `done` verdict is only accepted when
+  `--verify` passes; without `--verify` a `done` answer is refused at runtime too).
 - If `--verify` is set, it is run on `main` as the seed. You see either
   `[lobby] verify passes on the seed` or a warning that nothing can merge until the repo passes
   it. Make `--verify` incremental: it must pass on the seed and on every intermediate state
@@ -134,12 +135,15 @@ Options:
 | `--planner-bin BIN` | `hermes` | agent CLI the planner calls |
 | `--planner-cmd CMD` | empty | test hook: shell command, prompt on stdin |
 | `--plan-timeout N` | `600` | seconds allowed for one plan |
-| `--brain` | off | run the master brain loop |
+| `--brain` | legacy no-op | the master brain loop is ON by default; kept so old command lines parse |
 | `--brain-bin BIN` | `hermes` | agent CLI the brain calls |
 | `--brain-cmd CMD` | empty | test hook: shell command, prompt on stdin, JSON on stdout |
 | `--profile NAME` | empty | Hermes profile for the planner and master brain: `hermes -p NAME chat -q ...`; `LOBBY_PROFILE` fallback |
 | `--brain-interval SECS` | `20` | brain loop period; ideas and merges also wake it |
-| `--auto` | off | the brain proposes the next tasks when the board runs dry |
+| `--auto` | legacy no-op | auto mode is ON by default; kept so old command lines parse |
+| `--no-planner` | off | start with the planner disabled (it is ON by default) |
+| `--no-brain` | off | start with the master brain loop disabled (it is ON by default) |
+| `--no-auto` | off | start with auto mode disabled (it is ON by default) |
 | `--auto-rounds N` | `8` | max auto-fed brain passes before auto pauses |
 | `--auto-resume-rounds N` | `1` | extra passes bought by each `lobby auto-resume` |
 
@@ -311,8 +315,11 @@ for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` 
   through the same validator as `lobby task`; invalid proposals are reported as `skipped: ...`.
   Only one plan runs at a time (another call gets 409 while planning). It needs the host token
   under `--host-writes-only`.
-- **Master brain.** `lobby up --brain [--profile NAME]` starts the brain loop (every
-  `--brain-interval` seconds, and at once when an idea is posted or a task merges). One pass
+- **Master brain.** On by default (`--no-brain` starts it off): the brain loop runs every
+  `--brain-interval` seconds, and at once when an idea is posted or a task merges. It can be
+  switched off and on at runtime (`POST /api/toggles {"brain": false|true}`, page checkboxes,
+  `lobby toggle brain off|on`); while off a tick does nothing — no agent call, no error event —
+  and switching it back on wakes the loop without a restart. One pass
   judges pending ideas (worth it / not worth it, with a reason), adds tasks and wires newly
   merged pieces in. `lobby brain --lobby URL --token «redacted-secret» [--profile NAME]` runs one pass on
   demand; `POST /api/brain` is the same, with an optional `{"profile": "..."}` override. Only one
@@ -321,13 +328,22 @@ for me** calls the planner. Room notes are posted with `lobby say`/`lobby note` 
   brain through `hermes -p NAME chat -q ...`; `LOBBY_PROFILE` is the fallback when no flag is
   given. Workers take the same flag independently, so one lobby can mix profiles (a
   `repo-engineer` worker, a `researcher` brain, and so on).
-- **Auto mode.** `lobby up --auto --verify CMD` lets the brain propose the next tasks when the
-  board runs dry (no open, claimed, submitted or blocked tasks; no waiting idea; nothing newly
+- **Auto mode.** On by default (`--no-auto` starts it off; `--verify` is still what makes `done`
+  count) — the brain proposes the next tasks when the board runs dry (no open, claimed, submitted or blocked tasks; no waiting idea; nothing newly
   merged). The brain can answer with new tasks or `{"done": true, "summary": "..."}`. `done` is
   evidence-gated: it only counts on an auto pass, with at least one merged task and `--verify`
   green on `main`. Two empty proposals mark the lobby `stalled`; spending the pass budget marks
   it `paused`; `lobby auto-resume` clears the state and buys `--auto-resume-rounds` more passes
-  while keeping `rounds_used` cumulative.
+  while keeping `rounds_used` cumulative. Auto mode can be toggled at runtime
+  (`POST /api/toggles {"auto_mode": false|true}`, `lobby toggle auto off|on`): off stops auto
+  rounds, on resumes them without a restart.
+- **Toggles (planner / master brain / auto mode).** All three default ON. `GET /api/toggles`
+  returns `{planner, brain, auto_mode, defaults}`; `POST /api/toggles` (host token only) accepts
+  any of `planner`, `brain`, `auto_mode` as booleans, validates them, persists the choice in
+  per-lobby meta (survives restarts) and applies it at once. `lobby toggles --lobby URL` and
+  `lobby toggle planner|brain|auto on|off --lobby URL --token T` are the CLI forms; the page has
+  matching checkboxes. Planner off refuses `/api/plan` with 409; brain off refuses `/api/brain`
+  with 409 and makes brain ticks no-ops; `/api/auto/resume` needs auto mode on.
 
 ### Group ask
 

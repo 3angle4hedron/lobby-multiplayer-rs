@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Planner, master brain and auto mode are ON by default and toggleable at runtime.**
+  `Config.planner_enabled` / `brain_enabled` default true and `auto_mode` now defaults true;
+  `lobby up --no-planner | --no-brain | --no-auto` start disabled (`--brain` / `--auto` keep
+  parsing as legacy no-ops). `GET /api/toggles` → `{planner, brain, auto_mode, defaults}`,
+  `POST /api/toggles` (host token, booleans validated, 400 on unknown/non-boolean) persists the
+  per-lobby choice in meta so restarts keep it and applies it immediately. `GET /api/state`
+  carries `toggles`; the lobby page has Planner / Master brain / Auto mode checkboxes; CLI
+  `lobby toggles` and `lobby toggle planner|brain|auto on|off`; `lobby status` prints the state.
+  While the brain is off `brain_tick`/`run_brain` skip silently (no agent call, no error event);
+  planner off makes `/api/plan` 409; auto off stops auto rounds and `/api/auto/resume` 409;
+  toggling brain/auto back on wakes the loop without a restart. A `done` verdict is refused when
+  no `--verify` is configured. Tests: config defaults, auth/validation/persistence/immediate
+  effect (brain disabled → tick no-op, auto off → no auto round), CLI parse, page content.
 - `lobby group ask` councils now run **until done** and stay token-budgeted:
   `--until-done` / `--done "<criteria>"` loops rounds (default `--max-rounds 4`); the chair ends
   each round with `VERDICT: DONE|CONTINUE`, `GAPS:` and `NEXT:`; on CONTINUE only the NEXT-named

@@ -196,10 +196,16 @@ With a Powerkit profile on the worker:
 - **Dependencies are validated on create.** `deps` must exist, cannot be self, cannot point at
   a blocked task and cannot close a loop. A claim skips tasks whose deps are unmerged or whose
   touches overlap a task already in progress.
-- **Planner, master brain and auto mode, optional.** `lobby plan` turns the goal into 3–12 tasks
-  through the same validator as `lobby task`. `--brain` judges members' ideas, adds tasks and
-  wires newly merged work. `--auto` lets the brain propose the next tasks when the board runs
-  dry, with an evidence-gated `done` and `lobby auto-resume` after `stalled` / `paused`.
+- **Planner, master brain and auto mode — on by default, toggleable.** `lobby plan` turns the
+  goal into 3–12 tasks through the same validator as `lobby task`. The master brain judges
+  members' ideas, adds tasks and wires newly merged work. Auto mode lets the brain propose the
+  next tasks when the board runs dry, with an evidence-gated `done` and `lobby auto-resume`
+  after `stalled` / `paused`. All three are ON by default; start with `--no-planner` /
+  `--no-brain` / `--no-auto` to disable one, and switch them at runtime with
+  `GET/POST /api/toggles` (host token), `lobby toggles`, `lobby toggle planner|brain|auto on|off`
+  or the checkboxes on the lobby page. Toggles persist per lobby across restarts and apply
+  immediately: a disabled planner/brain does no work and emits no error events, auto off stops
+  auto rounds and switching it back on resumes them.
 - **Ask the whole group, cheaply and until done.** `lobby group ask --question "..." [--users N]`
   scans `~/.hermes/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call),
   scores profiles by keyword overlap with the question, skips profiles with no relevance, picks
@@ -319,8 +325,8 @@ integration suite has not been run on Windows.
 | Hermes bot | the worker with its default `--hermes-bin hermes` | `hermes` on `PATH` | runs `hermes chat -q "<prompt>"` (or `hermes -p NAME chat -q ...` with `--profile`) in the worktree |
 | Stand-in / other agent | the worker with `--exec CMD` or `--hermes-bin BIN` | any command | the same loop, no model call |
 | Planner | `lobby plan --lobby URL --token T [--profile NAME]` | host agent (`--planner-bin`, default `hermes`) | split the goal into 3–12 validated tasks |
-| Master brain | `lobby up --brain [--profile NAME]` or `lobby brain --lobby URL --token T [--profile NAME]` | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
-| Auto mode | `lobby up --auto --verify CMD [--profile NAME]` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
+| Master brain | ON by default (`--no-brain` disables at start; `lobby toggle brain on\|off` at runtime); `lobby brain --lobby URL --token T [--profile NAME]` for one pass | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
+| Auto mode | ON by default (`--no-auto` disables at start; `lobby toggle auto on\|off` at runtime); `done` needs `--verify` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
 | Group ask | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c]` | Hermes profiles under `~/.hermes/profiles` and `hermes` on `PATH` | index profiles without an LLM, call the relevant ones in parallel at scaled effort, route `ASK` peer questions, chair synthesis with `default`, write a receipt |
 
 Under `--host-writes-only`, brief, invite, plan, brain and auto-resume need the host code from

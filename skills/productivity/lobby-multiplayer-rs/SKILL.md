@@ -28,10 +28,14 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
   [--deps 1,2]`; `lobby plan --lobby URL --token T [--profile NAME]` asks the host's planner;
   `lobby status` prints the board; `lobby requeue --task N` unblocks; `lobby room --last 20` /
   `lobby say` read and post room chat.
-- Brain/auto: `lobby up --brain [--profile NAME]` (loop, `--brain-interval`), `lobby brain
-  [--profile NAME]` (one pass), `--auto [--auto-rounds N]`, `lobby auto-resume`. `--profile` on
-  `up` also routes the planner (`hermes -p NAME ...`); `--planner-cmd` / `--brain-cmd` are test
-  hooks (prompt on stdin, JSON on stdout).
+- Brain/auto (all ON by default, toggleable): `lobby up [--no-planner] [--no-brain] [--no-auto]`
+  starts any of the three disabled; `lobby toggles --lobby URL` shows them; `lobby toggle
+  planner|brain|auto on|off --lobby URL --token T` switches one at runtime (host token, persisted
+  per lobby in meta, applies at once; the page has matching checkboxes and `GET/POST /api/toggles`
+  is the raw API). Brain loop every `--brain-interval`; `lobby brain [--profile NAME]` is one
+  pass; `--auto-rounds N` caps auto passes; `lobby auto-resume` buys more. `--profile` on `up`
+  also routes the planner (`hermes -p NAME ...`); `--planner-cmd` / `--brain-cmd` are test hooks
+  (prompt on stdin, JSON on stdout). `--brain` / `--auto` still parse as legacy no-ops.
 - Public-link locks: `--host-writes-only` (brief/invite/plan/brain need the host code, implies
   `--gate-verify-only`) and `--gate-verify-only` — both refuse to start without `--verify`.
 - Group ask: `lobby group ask --question "..." [--users N] [--profiles all|a,b,c]

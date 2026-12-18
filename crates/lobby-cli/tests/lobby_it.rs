@@ -937,3 +937,326 @@ fn join_accepts_invite_link_and_prints_worker_command() {
     assert!(out2.contains("work --lobby"), "{out2}");
     assert!(out2.contains(&host), "{out2}");
 }
+
+fn marker_lines(p: &std::path::Path) -> usize {
+    std::fs::read_to_string(p).map(|s| s.lines().count()).unwrap_or(0)
+}
+
+fn marker_stub(dir: &std::path::Path, marker: &std::path::Path, reply: &str) -> String {
+    write_profile_stub(
+        dir,
+        "stub-marker.sh",
+        &format!("#!/bin/sh\ncat > /dev/null\necho x >> {}\nprintf '%s\\n' '{}'\n", marker.display(), reply),
+    )
+}
+
+#[test]
+fn toggles_default_on_auth_and_brain_disable_resume() {
+    let t = TempDir::new("toggles-brain");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let marker = t.path.join("brain-called.txt");
+    let stub = marker_stub(
+        &t.path,
+        &marker,
+        r#"{"ideas":[{"id":1,"worth":false,"reason":"not now","task":null}],"tasks":[]}"#,
+    );
+    let lobby = start_lobby(
+        &t.path,
+        &checkout,
+        &["--verify", "true", "--lease", "30", "--goal", "build", "--brain-interval", "300", "--brain-cmd", &stub],
+    );
+    let host = lobby.host_token();
+    let member = join(&lobby.base, "zoe");
+
+    // ON by default: planner, master brain, auto mode — and the defaults say the same.
+    let (st, tg) = get_json(&format!("{}/api/toggles", lobby.base));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(
+        (tg["planner"].as_bool(), tg["brain"].as_bool(), tg["auto_mode"].as_bool()),
+        (Some(true), Some(true), Some(true)),
+        "{tg}"
+    );
+    assert_eq!(tg["defaults"], json!({"planner": true, "brain": true, "auto_mode": true}), "{tg}");
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    assert_eq!(snap["toggles"]["planner"], true, "{snap}");
+    assert_eq!(snap["auto"]["mode"], true, "{snap}");
+
+    // Auth: no token 401, member 403. Validation: non-boolean and unknown key 400, state unchanged.
+    let (st, _) = post_json(&format!("{}/api/toggles", lobby.base), None, &json!({"brain": false}));
+    assert_eq!(st, 401);
+    let (st, j) = post_json(&format!("{}/api/toggles", lobby.base), Some(&member), &json!({"brain": false}));
+    assert_eq!(st, 403, "{j}");
+    let (st, j) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"planner": "off"}));
+    assert_eq!(st, 400, "{j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("true or false"), "{j}");
+    let (st, j) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"auto": false}));
+    assert_eq!(st, 400, "{j}");
+    let (_, tg) = get_json(&format!("{}/api/toggles", lobby.base));
+    assert_eq!(tg["brain"], true, "invalid writes changed nothing: {tg}");
+
+    // Disable the master brain: immediate effect, manual pass refused.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"brain": false}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["brain"], false, "{tg}");
+    assert_eq!(tg["planner"], true, "{tg}");
+    assert_eq!(tg["defaults"]["brain"], true, "defaults stay the startup defaults: {tg}");
+    let (st, j) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("master brain is off"), "{j}");
+
+    // Brain loop tick does nothing while disabled: the idea wakes the loop, the stub is never
+    // called, no brain.tick / brain.error events appear and the idea stays pending.
+    let (st, _) = post_json(&format!("{}/api/idea", lobby.base), Some(&member), &json!({"text": "add a helper"}));
+    assert_eq!(st, 200);
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert_eq!(marker_lines(&marker), 0, "brain stub ran while disabled: {}", lobby.log_text());
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    let kinds: Vec<&str> = snap["events"].as_array().unwrap().iter().filter_map(|e| e["kind"].as_str()).collect();
+    assert!(!kinds.contains(&"brain.tick"), "{kinds:?}");
+    assert!(!kinds.contains(&"brain.error"), "{kinds:?}");
+    assert_eq!(snap["ideas"][0]["state"], "pending", "{snap}");
+
+    // Toggle back on: resumes without a restart (the toggle wakes the loop, which runs the stub).
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"brain": true}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["brain"], true);
+    assert!(
+        wait_until(8000, || {
+            let (_, s) = get_json(&format!("{}/api/state", lobby.base));
+            s["ideas"].as_array().and_then(|a| a.first()).filter(|i| i["state"] != "pending").cloned()
+        })
+        .is_some(),
+        "brain did not resume after toggling on: {}",
+        lobby.log_text()
+    );
+    assert!(marker_lines(&marker) >= 1, "stub should have run once the brain was toggled on");
+}
+
+#[test]
+fn auto_toggle_stops_and_resumes_auto_rounds() {
+    let t = TempDir::new("toggles-auto");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let marker = t.path.join("brain-called.txt");
+    let stub = marker_stub(&t.path, &marker, r#"{"ideas":[],"tasks":[]}"#);
+    let lobby = start_lobby(
+        &t.path,
+        &checkout,
+        &["--verify", "true", "--no-auto", "--brain-interval", "1", "--brain-cmd", &stub],
+    );
+    let host = lobby.host_token();
+
+    // Started with --no-auto: auto off, planner/brain on; defaults reflect the flags.
+    let (st, tg) = get_json(&format!("{}/api/toggles", lobby.base));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(
+        (tg["planner"].as_bool(), tg["brain"].as_bool(), tg["auto_mode"].as_bool()),
+        (Some(true), Some(true), Some(false)),
+        "{tg}"
+    );
+    assert_eq!(tg["defaults"]["auto_mode"], false, "{tg}");
+
+    // Auto off: brain loop ticks pass with no auto round and no brain call.
+    std::thread::sleep(std::time::Duration::from_millis(2200));
+    assert_eq!(marker_lines(&marker), 0, "auto ran while off: {}", lobby.log_text());
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    assert_eq!(snap["auto"], json!({"mode": false}), "{snap}");
+    let (st, j) = post_json(&format!("{}/api/auto/resume", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    // A forced manual pass is not an auto round either.
+    let (st, r) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 200, "{r}");
+    assert!(r.get("auto").is_none(), "no auto round while auto is off: {r}");
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    assert_eq!(snap["auto"], json!({"mode": false}), "{snap}");
+
+    // Turn auto on: an auto round happens and auto status reports it.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"auto_mode": true}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["auto_mode"], true, "{tg}");
+    let used = wait_until(8000, || {
+        let (_, s) = get_json(&format!("{}/api/state", lobby.base));
+        s["auto"]["rounds_used"].as_i64().filter(|n| *n >= 1)
+    });
+    assert!(used.is_some(), "auto did not resume after toggling on: {}{}", lobby.log_text(), {
+        let (_, s) = get_json(&format!("{}/api/state", lobby.base));
+        s.to_string()
+    });
+    let used = used.unwrap();
+    let calls_on = marker_lines(&marker);
+    assert!(calls_on >= 1, "brain stub was not called for the auto round");
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    assert_eq!(snap["auto"]["mode"], true, "{snap}");
+
+    // Turn auto off again: further loop ticks make no auto round / no brain call.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"auto_mode": false}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["auto_mode"], false);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let calls_off = marker_lines(&marker);
+    std::thread::sleep(std::time::Duration::from_millis(2300));
+    assert_eq!(marker_lines(&marker), calls_off, "auto loop ran while auto was off: {}", lobby.log_text());
+    let (st, r) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 200, "{r}");
+    assert!(r.get("auto").is_none(), "manual pass must not consume auto rounds while auto is off: {r}");
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    assert_eq!(snap["auto"], json!({"mode": false}), "{snap}");
+
+    // And back on: auto rounds resume and the count climbs from where it stopped.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"auto_mode": true}));
+    assert_eq!(st, 200, "{tg}");
+    let again = wait_until(8000, || {
+        let (_, s) = get_json(&format!("{}/api/state", lobby.base));
+        s["auto"]["rounds_used"].as_i64().filter(|n| *n > used)
+    });
+    assert!(again.is_some(), "auto did not resume the second time: {}", lobby.log_text());
+}
+
+#[test]
+fn planner_toggle_gates_plan_endpoint_and_cli_only_toggles_host() {
+    let t = TempDir::new("toggles-planner");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let marker = t.path.join("planner-called.txt");
+    let stub = marker_stub(
+        &t.path,
+        &marker,
+        r#"{"tasks":[{"key":"t1","title":"contract","spec":"interface","touches":["a.txt"],"accept":"test -f a.txt"}]}"#,
+    );
+    let lobby = start_lobby(
+        &t.path,
+        &checkout,
+        &["--verify", "true", "--goal", "build the thing", "--brain-interval", "300", "--planner-cmd", &stub],
+    );
+    let host = lobby.host_token();
+    let member = join(&lobby.base, "zoe");
+
+    // Planner on by default: the plan endpoint runs the stub.
+    let (st, _) = post_json(&format!("{}/api/plan", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 200);
+    assert_eq!(marker_lines(&marker), 1);
+
+    // Off: the endpoint is refused (409) and the planner stub is not called.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"planner": false}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["planner"], false, "{tg}");
+    let (st, j) = post_json(&format!("{}/api/plan", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("planner is off"), "{j}");
+    assert_eq!(marker_lines(&marker), 1, "planner stub ran while planner was disabled");
+    // planner toggle is host-only as well
+    let (st, _) = post_json(&format!("{}/api/toggles", lobby.base), Some(&member), &json!({"planner": true}));
+    assert_eq!(st, 403);
+
+    // CLI: `lobby toggles`, then `lobby toggle planner on` as the host turns it back on.
+    let out = cli_ok(&t.path, &["toggles", "--lobby", &lobby.base]);
+    assert!(out.contains("planner: off"), "{out}");
+    assert!(out.contains("master brain: ON"), "{out}");
+    let out = cli_ok(&t.path, &["toggle", "planner", "on", "--lobby", &lobby.base, "--token", &host]);
+    assert!(out.contains("planner: ON"), "{out}");
+    let out = cli_ok(&t.path, &["toggles", "--lobby", &lobby.base]);
+    assert!(out.contains("planner: ON"), "{out}");
+    let (_, tg) = get_json(&format!("{}/api/toggles", lobby.base));
+    assert_eq!(tg["planner"], true, "{tg}");
+    // CLI toggle with a member token is refused by the server.
+    let out = cli(&t.path, &["toggle", "brain", "off", "--lobby", &lobby.base, "--token", &member]);
+    assert_eq!(out.status.code(), Some(1), "member toggle must fail");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("host only"), "{}", String::from_utf8_lossy(&out.stderr));
+    // Back on: the stub runs again.
+    let (st, _) = post_json(&format!("{}/api/plan", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 200);
+    assert_eq!(marker_lines(&marker), 2);
+}
+
+#[test]
+fn no_flags_start_disabled_and_persist_across_restart() {
+    let t = TempDir::new("toggles-off");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let marker = t.path.join("brain-called.txt");
+    let stub = marker_stub(&t.path, &marker, r#"{"ideas":[],"tasks":[]}"#);
+    let args = [
+        "--verify",
+        "true",
+        "--no-planner",
+        "--no-brain",
+        "--no-auto",
+        "--brain-interval",
+        "300",
+        "--brain-cmd",
+        &stub,
+    ];
+    let lobby = start_lobby(&t.path, &checkout, &args);
+    let host = lobby.host_token();
+
+    // All three start disabled; defaults say so.
+    let (st, tg) = get_json(&format!("{}/api/toggles", lobby.base));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(
+        (tg["planner"].as_bool(), tg["brain"].as_bool(), tg["auto_mode"].as_bool()),
+        (Some(false), Some(false), Some(false)),
+        "{tg}"
+    );
+    assert_eq!(tg["defaults"], json!({"planner": false, "brain": false, "auto_mode": false}), "{tg}");
+    // Every optional route is refused while off.
+    let (st, j) = post_json(&format!("{}/api/plan", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    let (st, j) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    let (st, j) = post_json(&format!("{}/api/auto/resume", lobby.base), Some(&host), &json!({}));
+    assert_eq!(st, 409, "{j}");
+    assert_eq!(marker_lines(&marker), 0);
+
+    // Runtime on works even when the lobby started with --no-*: the toggles are not one-way.
+    let (st, tg) = post_json(&format!("{}/api/toggles", lobby.base), Some(&host), &json!({"planner": true}));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["planner"], true, "{tg}");
+    assert_eq!(tg["defaults"]["planner"], false, "{tg}");
+
+    // Persist per lobby: set each to a mix, then restart on the same state dir.
+    let (st, tg) = post_json(
+        &format!("{}/api/toggles", lobby.base),
+        Some(&host),
+        &json!({"planner": false, "brain": true, "auto_mode": false}),
+    );
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(tg["brain"], true, "{tg}");
+    drop(lobby);
+
+    let lobby2 = start_lobby(&t.path, &checkout, &args);
+    let (st, tg) = get_json(&format!("{}/api/toggles", lobby2.base));
+    assert_eq!(st, 200, "{tg}");
+    assert_eq!(
+        (tg["planner"].as_bool(), tg["brain"].as_bool(), tg["auto_mode"].as_bool()),
+        (Some(false), Some(true), Some(false)),
+        "restart must keep the per-lobby toggles: {tg}"
+    );
+    assert_eq!(
+        tg["defaults"],
+        json!({"planner": false, "brain": false, "auto_mode": false}),
+        "defaults still reflect the flags: {tg}"
+    );
+    let (_, snap) = get_json(&format!("{}/api/state", lobby2.base));
+    assert_eq!(snap["toggles"]["brain"], true, "{snap}");
+    assert_eq!(snap["auto"], json!({"mode": false}), "{snap}");
+    // Brain was persisted on across the restart and is usable right away.
+    let (st, _) = post_json(&format!("{}/api/brain", lobby2.base), Some(&lobby2.host_token()), &json!({}));
+    assert_eq!(st, 200);
+    assert!(marker_lines(&marker) >= 1, "persisted-on brain did not run after restart: {}", lobby2.log_text());
+}
+
+#[test]
+fn page_and_status_expose_the_toggles() {
+    let t = TempDir::new("toggles-page");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--brain-interval", "300"]);
+    let (st, html) = get(&format!("{}/", lobby.base));
+    assert_eq!(st, 200);
+    for needle in
+        ["id=\"togglebox\"", "Master brain", "Planner", "Auto mode", "renderToggles", "/api/toggles", "checked"]
+    {
+        assert!(html.contains(needle), "page is missing {needle:?}");
+    }
+    let status = cli_ok(&t.path, &["status", "--lobby", &lobby.base]);
+    assert!(status.contains("toggles:"), "{status}");
+    assert!(status.contains("planner: ON"), "{status}");
+    assert!(status.contains("master brain: ON"), "{status}");
+    assert!(status.contains("auto mode: ON"), "{status}");
+}

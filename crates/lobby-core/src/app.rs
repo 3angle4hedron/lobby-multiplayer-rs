@@ -104,8 +104,69 @@ impl App {
         self.store.lock().unwrap().lobby_row()
     }
 
+    // ------------------------------------------------------------------ optional feature toggles
+    // The config carries the defaults from the command line; a per-lobby toggle written to meta
+    // overrides it and survives restarts (`GET/POST /api/toggles`).
+    fn toggle_meta(&self, key: &str) -> Option<bool> {
+        self.meta_get(key).and_then(|v| match v.trim() {
+            "1" | "true" | "on" | "yes" => Some(true),
+            "0" | "false" | "off" | "no" => Some(false),
+            _ => None,
+        })
+    }
+
+    pub fn planner_enabled(&self) -> bool {
+        self.toggle_meta("toggle_planner").unwrap_or(self.cfg.planner_enabled)
+    }
+
+    pub fn brain_enabled(&self) -> bool {
+        self.toggle_meta("toggle_brain").unwrap_or(self.cfg.brain_enabled)
+    }
+
+    pub fn auto_mode(&self) -> bool {
+        self.toggle_meta("toggle_auto_mode").unwrap_or(self.cfg.auto_mode)
+    }
+
+    pub fn toggle_defaults(&self) -> Json {
+        json!({
+            "planner": self.cfg.planner_enabled,
+            "brain": self.cfg.brain_enabled,
+            "auto_mode": self.cfg.auto_mode,
+        })
+    }
+
+    /// Current effective toggle state plus the lobby's defaults.
+    pub fn toggles(&self) -> Json {
+        json!({
+            "planner": self.planner_enabled(),
+            "brain": self.brain_enabled(),
+            "auto_mode": self.auto_mode(),
+            "defaults": self.toggle_defaults(),
+        })
+    }
+
+    /// Persist toggle changes (`None` leaves a toggle alone) and wake the brain when the brain
+    /// or auto mode is switched back on, so it resumes without a restart.
+    pub fn set_toggles(&self, planner: Option<bool>, brain: Option<bool>, auto_mode: Option<bool>) -> Json {
+        let before_brain = self.brain_enabled();
+        let before_auto = self.auto_mode();
+        if let Some(v) = planner {
+            self.meta_set("toggle_planner", if v { "1" } else { "0" });
+        }
+        if let Some(v) = brain {
+            self.meta_set("toggle_brain", if v { "1" } else { "0" });
+        }
+        if let Some(v) = auto_mode {
+            self.meta_set("toggle_auto_mode", if v { "1" } else { "0" });
+        }
+        if (self.brain_enabled() && !before_brain) || (self.auto_mode() && !before_auto) {
+            self.wake_brain();
+        }
+        self.toggles()
+    }
+
     pub fn auto_status(&self) -> Json {
-        if !self.cfg.auto_mode {
+        if !self.auto_mode() {
             return json!({"mode": false});
         }
         let used: i64 = self.meta_get("auto_rounds_used").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -320,6 +381,7 @@ impl App {
         };
         // auto_status() takes the store lock itself: never call it while the guard is held.
         snap["auto"] = self.auto_status();
+        snap["toggles"] = self.toggles();
         snap
     }
 

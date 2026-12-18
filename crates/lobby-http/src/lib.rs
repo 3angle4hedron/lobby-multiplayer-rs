@@ -185,6 +185,9 @@ fn handle_get(app: Arc<App>, req: Request) {
     if path == "/api/state" {
         return send_json(req, 200, Some(app.snapshot()));
     }
+    if path == "/api/toggles" {
+        return send_json(req, 200, Some(app.toggles()));
+    }
     if path == "/api/rules" {
         return send_json(req, 200, Some(json!({"ok": true, "rules": app.rules()})));
     }
@@ -617,12 +620,58 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 })),
             );
         }
+        "/api/toggles" => {
+            let Some(m) = m else {
+                return err_json(req, 401, "join first");
+            };
+            if !host_ok(&app, &m) {
+                return err_json(req, 403, HOST_ONLY_MSG);
+            }
+            if m["role"].as_str() != Some("host") {
+                return err_json(req, 403, "host only: toggles are set by the host");
+            }
+            if let Some(o) = body.as_object() {
+                for key in o.keys() {
+                    if !matches!(key.as_str(), "planner" | "brain" | "auto_mode") {
+                        return err_json(req, 400, format!("unknown toggle {key:?}: use planner, brain or auto_mode"));
+                    }
+                }
+            }
+            for key in ["planner", "brain", "auto_mode"] {
+                if let Some(v) = body.get(key) {
+                    if !v.is_boolean() {
+                        return err_json(req, 400, format!("{key} must be true or false"));
+                    }
+                }
+            }
+            let planner = body.get("planner").and_then(|v| v.as_bool());
+            let brain = body.get("brain").and_then(|v| v.as_bool());
+            let auto = body.get("auto_mode").and_then(|v| v.as_bool());
+            let state = app.set_toggles(planner, brain, auto);
+            app.emit(
+                "toggles.updated",
+                json!({
+                    "by": m["name"],
+                    "planner": state["planner"],
+                    "brain": state["brain"],
+                    "auto_mode": state["auto_mode"],
+                }),
+            );
+            send_json(req, 200, Some(state));
+        }
         "/api/plan" => {
             let Some(m) = m else {
                 return err_json(req, 401, "join first");
             };
             if !host_ok(&app, &m) {
                 return err_json(req, 403, HOST_ONLY_MSG);
+            }
+            if !app.planner_enabled() {
+                return err_json(
+                    req,
+                    409,
+                    "the planner is off for this lobby — turn it on with POST /api/toggles {\"planner\": true}",
+                );
             }
             let guard = match app.plan_lock.try_lock() {
                 Ok(g) => g,
@@ -825,6 +874,13 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !host_ok(&app, &m) {
                 return err_json(req, 403, HOST_ONLY_MSG);
             }
+            if !app.brain_enabled() {
+                return err_json(
+                    req,
+                    409,
+                    "the master brain is off for this lobby — turn it on with POST /api/toggles {\"brain\": true}",
+                );
+            }
             let guard = match app.brain_lock.try_lock() {
                 Ok(g) => g,
                 Err(_) => return err_json(req, 409, "the master brain is already thinking"),
@@ -856,8 +912,12 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !host_ok(&app, &m) {
                 return err_json(req, 403, HOST_ONLY_MSG);
             }
-            if !cfg.auto_mode {
-                return err_json(req, 409, "auto mode is not on for this lobby");
+            if !app.auto_mode() {
+                return err_json(
+                    req,
+                    409,
+                    "auto mode is off for this lobby — turn it on with POST /api/toggles {\"auto_mode\": true}",
+                );
             }
             if app.meta_get("auto_state").filter(|s| !s.is_empty()).is_none() {
                 return err_json(req, 409, "auto is already running — resume is only for done, stalled or paused");

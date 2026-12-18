@@ -11,6 +11,7 @@ lobby up            --repo DIR [--repo-url URL] [--goal TEXT] [--verify CMD]
                     [--planner-bin hermes] [--planner-cmd CMD] [--plan-timeout 600]
                     [--brain] [--brain-cmd CMD] [--brain-bin hermes]
                     [--profile NAME] [--brain-interval 20] [--auto]
+                    [--no-planner] [--no-brain] [--no-auto]
                     [--auto-resume-rounds 1] [--auto-rounds 8]
 lobby join          --lobby URL --name NAME
 lobby task          --lobby URL --token T --title T [--spec TEXT|-] [--spec-file FILE]
@@ -26,6 +27,8 @@ lobby say           --lobby URL --token T --text TEXT|- [--bot NAME]
 lobby room          --lobby URL [--last 20]
 lobby requeue       --lobby URL --token T --task N
 lobby status        --lobby URL
+lobby toggles       --lobby URL
+lobby toggle        planner|brain|auto on|off --lobby URL --token T
 lobby work          --lobby URL --token T --bot NAME [--name NAME]
                     [--repo-url URL] [--dir DIR] [--poll 2.0] [--lost-after 5]
                     [--once] [--max-tasks 0] [--timeout 900]
@@ -101,14 +104,16 @@ skips tasks with unmerged deps or conflicting touches, and fences the claim with
 | `/api/fail` | member | `{"task","bot","claim","reason"?}`; fences, rejects (attempt+1; block at max attempts) → `{ok}` |
 | `/api/requeue` | member | `{"task"}`; only `blocked` (409 otherwise), resets attempts=0, bumps claim_seq, emits `task.requeued` |
 | `/api/task` | member | `{"title","spec","accept","touches","deps","priority"}`; touches string/array/absent → normalised list or `["*"]`; invalid → 400 |
-| `/api/plan` | member (+host under `--host-writes-only`) | `{"goal"?, "profile"?}`; invalid profile 400, no goal 400, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
+| `/api/plan` | member (+host under `--host-writes-only`) | `{"goal"?, "profile"?}`; invalid profile 400, no goal 400, 409 planner disabled, 409 plan in progress, 502 planner error; returns `{added,errors,keys}` and emits `plan.added` |
 | `/api/note` | member | `{"text","bot"?}`; author from bot (trimmed ≤60) or member; `host` reserved for host (403) |
 | `/api/invite` | member (+host under host-writes-only) | `{"note"?}` → `{code, link:"/i/<code>", uses:0}` |
 | `/api/invite/redeem` | none | `{"code","name"?}`; normalises code; default name `guest-<3>`; 404 unknown/revoked; returns same shape as join |
 | `/api/brief` | member (+host under host-writes-only) | text/link `{kind:"text"|"link", body}` or image `{kind:"image", data_url:"data:image/<type>;base64,<b64>", body?}`; image types png/jpeg/jpg/gif/webp only, ≤4 MB decoded, empty base64 rejected; emits `brief.added` |
 | `/api/idea` | member | `{"text"}` → `{id, state:"pending"}`; emits `idea.created` (wakes brain) |
-| `/api/brain` | member (+host under host-writes-only) | `{"profile"?}`; invalid profile 400, runs one forced pass, 409 if already thinking, 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
-| `/api/auto/resume` | member (+host under host-writes-only) | requires `--auto` (409) and a non-running state (409 otherwise); clears state/streak, adds `--auto-resume-rounds` to budget, sets `auto_chat_floor`, emits `auto.resumed`, wakes brain |
+| `/api/brain` | member (+host under host-writes-only) | `{"profile"?}`; invalid profile 400, 409 brain disabled, runs one forced pass, 409 if already thinking, 502 error; emits `brain.tick`; returns `{ideas,tasks,errors,...}` |
+| `/api/toggles` (GET) | none | returns `{planner, brain, auto_mode, defaults}` — effective per-lobby toggles (all ON by default) and the startup defaults |
+| `/api/toggles` (POST) | host | `{"planner"?, "brain"?, "auto_mode"?}` booleans only; unknown key or non-boolean 400, member 403, no token 401; persists in meta, emits `toggles.updated`, returns the new state `{planner, brain, auto_mode, defaults}`; applies at once (brain disabled = tick skips silently, planner disabled = `/api/plan` 409, auto off = no auto rounds) |
+| `/api/auto/resume` | member (+host under host-writes-only) | requires auto mode on (409) and a non-running state (409 otherwise); clears state/streak, adds `--auto-resume-rounds` to budget, sets `auto_chat_floor`, emits `auto.resumed`, wakes brain |
 
 Other methods return 405.
 
@@ -116,7 +121,7 @@ Other methods return 405.
 
 `lobby.opened`, `member.joined`, `bot.joined`, `task.created`, `task.claimed`, `task.submitted`,
 `task.rejected`, `task.merged`, `task.reaped`, `task.requeued`, `note`, `invite.created`,
-`brief.added`, `idea.created`, `idea.judged`, `plan.added`, `brain.tick`, `brain.error`,
+`brief.added`, `idea.created`, `idea.judged`, `plan.added`, `brain.tick`, `brain.error`, `toggles.updated`,
 `auto.resumed`, `auto.done_refused`, `lobby.done`, `lobby.stalled`, `lobby.paused`.
 
 ## Database

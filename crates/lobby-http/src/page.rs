@@ -56,6 +56,7 @@ details summary{cursor:pointer;color:#888;font-size:12px;margin-top:12px}
   <aside>
     <h2>Join</h2><div id="joinbox"></div>
     <h2 style="margin-top:16px">Invite people</h2><div id="invitebox"></div>
+    <div id="togglebox"></div>
     <div id="autobox"></div>
     <h2 style="margin-top:16px">Ideas — the master brain votes</h2><div id="ideabox"></div>
     <h2 style="margin-top:16px">Activity</h2><div id="feed" class="feed"></div>
@@ -103,8 +104,20 @@ function render(s){
     feed.push(`<div>${txt}</div>`);
   }
   $('feed').innerHTML=feed.join('')||'<div class="dim">quiet</div>';
-  renderBrief(s); renderIdeas(s); renderInvite(s); renderAuto(s);
+  renderBrief(s); renderIdeas(s); renderInvite(s); renderToggles(s); renderAuto(s);
   renderJoin(s);
+}
+function renderToggles(s){
+  const t=(s&&s.toggles)||{};
+  const rows=[['planner','Planner'],['brain','Master brain'],['auto_mode','Auto mode']];
+  $('togglebox').innerHTML=`<h2 style="margin-top:16px">Assistant features</h2>`
+    +rows.map(([k,label])=>`<label style="display:flex;gap:6px;align-items:center;font-size:12px;color:#bbb;margin:4px 0"><input type="checkbox" id="tg_${k}" ${t[k]?'checked':''} onchange="setToggle('${k}',this.checked)"> ${label}</label>`).join('')
+    +`<div class="dim" id="tgsg" style="font-size:11px">ON by default · host only · changes apply at once and persist</div>`;
+}
+async function setToggle(key,on){
+  const r=await api('/api/toggles',{[key]:on});
+  if(r.status!==200){ alert((r.body&&r.body.error)||'toggle failed'); }
+  refresh();
 }
 function renderJoin(s){
   const box=$('joinbox');
