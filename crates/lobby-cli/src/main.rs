@@ -1,0 +1,1054 @@
+//! `lobby` — the single binary CLI + server + worker, ported from `lobby.py`
+//! (`build_parser`, lines 2526–2677, and the `cmd_*` functions 1853–2208).
+
+mod client;
+mod worker;
+
+use base64::Engine;
+use clap::{Args, Parser, Subcommand};
+use lobby_core::store::{now, random_hex};
+use lobby_core::{App, Config};
+use lobby_gate::{git, verify_main};
+use serde_json::{json, Value as Json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Parser)]
+#[command(
+    name = "lobby",
+    version,
+    about = "multiplayer build lobby for Hermes bots"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// host a lobby (server + integrator)
+    Up(UpArgs),
+    /// create a member and print the worker command
+    Join(JoinArgs),
+    /// add a task to the pool
+    Task(TaskArgs),
+    /// ask the host's Hermes to split the goal into tasks
+    Plan(GoalArgs),
+    /// make a multi-use invite code + link
+    Invite(InviteArgs),
+    /// add text, a link or an image to the host's brief
+    Brief(BriefArgs),
+    /// send an idea to the master brain for a verdict
+    Idea(IdeaArgs),
+    /// resume auto mode after done / paused / stalled
+    AutoResume(AutoResumeArgs),
+    /// run one master-brain pass now
+    Brain(BrainArgs),
+    /// post a note to the lobby feed
+    Note(NoteArgs),
+    /// room chat as yourself or as a bot (--bot)
+    Say(SayArgs),
+    /// print the last room chat lines
+    Room(RoomArgs),
+    /// put a blocked task back in the pool
+    Requeue(RequeueArgs),
+    /// print the board
+    Status(StatusArgs),
+    /// run one Hermes bot in the lobby
+    Work(WorkCliArgs),
+}
+
+#[derive(Args, Clone)]
+struct LobbyToken {
+    #[arg(long)]
+    lobby: String,
+    #[arg(long)]
+    token: String,
+}
+
+#[derive(Args)]
+struct UpArgs {
+    /// your clean git checkout; merges land here
+    #[arg(long)]
+    repo: String,
+    /// git URL workers clone (default: origin)
+    #[arg(long, default_value = "")]
+    repo_url: String,
+    #[arg(long, default_value = "")]
+    goal: String,
+    /// default accept command, run on every branch before merge
+    #[arg(long, default_value = "")]
+    verify: String,
+    /// the gate runs only --verify; a task's own accept never executes on the host
+    #[arg(long)]
+    gate_verify_only: bool,
+    #[arg(long, default_value_t = 300)]
+    verify_timeout: u64,
+    #[arg(long, default_value = "lobby")]
+    name: String,
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// URL to print instead of the guessed LAN address
+    #[arg(long, default_value = "")]
+    advertise: String,
+    #[arg(long, default_value_t = 8787)]
+    port: u16,
+    #[arg(long, default_value_t = 600.0)]
+    lease: f64,
+    #[arg(long, default_value_t = 3)]
+    max_attempts: i64,
+    #[arg(long)]
+    state: Option<String>,
+    /// brief / invite / plan / brain need the host token and the gate runs only --verify
+    #[arg(long)]
+    host_writes_only: bool,
+    #[arg(long, default_value = "hermes")]
+    planner_bin: String,
+    /// test hook: shell command (prompt on stdin)
+    #[arg(long, default_value = "")]
+    planner_cmd: String,
+    #[arg(long, default_value_t = 600)]
+    plan_timeout: u64,
+    /// run the master brain loop (judges ideas, adds tasks)
+    #[arg(long)]
+    brain: bool,
+    /// test hook: brain command (prompt on stdin, JSON out)
+    #[arg(long, default_value = "")]
+    brain_cmd: String,
+    #[arg(long, default_value = "hermes")]
+    brain_bin: String,
+    #[arg(long, default_value_t = 20.0)]
+    brain_interval: f64,
+    /// auto mode: when the board runs dry the brain proposes the next tasks by itself
+    #[arg(long)]
+    auto: bool,
+    /// extra auto passes bought by each resume (default 1; rounds_used is cumulative)
+    #[arg(long, default_value_t = 1)]
+    auto_resume_rounds: i64,
+    /// max auto-fed brain passes per lobby before auto pauses (default 8)
+    #[arg(long, default_value_t = 8)]
+    auto_rounds: i64,
+}
+
+#[derive(Args)]
+struct JoinArgs {
+    #[arg(long)]
+    lobby: String,
+    #[arg(long)]
+    name: String,
+}
+
+#[derive(Args)]
+struct TaskArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    #[arg(long)]
+    title: String,
+    /// spec text, or '-' to read stdin
+    #[arg(long, default_value = "")]
+    spec: String,
+    #[arg(long, default_value = "")]
+    spec_file: String,
+    /// comma separated files/dirs this task may write
+    #[arg(long, default_value = "")]
+    touches: String,
+    /// command that must exit 0 (defaults to lobby verify)
+    #[arg(long, default_value = "")]
+    accept: String,
+    /// comma separated task ids that must be merged first
+    #[arg(long, default_value = "")]
+    deps: String,
+    #[arg(long, default_value_t = 0)]
+    priority: i64,
+}
+
+#[derive(Args)]
+struct GoalArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    /// override the lobby goal
+    #[arg(long, default_value = "")]
+    goal: String,
+}
+
+#[derive(Args)]
+struct InviteArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    #[arg(long, default_value = "")]
+    note: String,
+}
+
+#[derive(Args)]
+struct BriefArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    /// text, or '-' for stdin
+    #[arg(long, default_value = "")]
+    text: String,
+    /// mark the text as a link
+    #[arg(long)]
+    link: bool,
+    /// path to an image file to attach
+    #[arg(long, default_value = "")]
+    image: String,
+}
+
+#[derive(Args)]
+struct IdeaArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    /// idea text, or '-' for stdin
+    #[arg(long, default_value = "")]
+    text: String,
+}
+
+#[derive(Args)]
+struct AutoResumeArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+}
+
+#[derive(Args)]
+struct BrainArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+}
+
+#[derive(Args)]
+struct NoteArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    #[arg(long)]
+    text: String,
+}
+
+#[derive(Args)]
+struct SayArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    /// message, or '-' for stdin
+    #[arg(long)]
+    text: String,
+    /// show the line under this bot name
+    #[arg(long, default_value = "")]
+    bot: String,
+}
+
+#[derive(Args)]
+struct RoomArgs {
+    #[arg(long)]
+    lobby: String,
+    #[arg(long, default_value_t = 20)]
+    last: i64,
+}
+
+#[derive(Args)]
+struct RequeueArgs {
+    #[command(flatten)]
+    lt: LobbyToken,
+    #[arg(long)]
+    task: i64,
+}
+
+#[derive(Args)]
+struct StatusArgs {
+    #[arg(long)]
+    lobby: String,
+}
+
+#[derive(Args)]
+struct WorkCliArgs {
+    #[arg(long)]
+    lobby: String,
+    #[arg(long)]
+    token: String,
+    #[arg(long)]
+    bot: String,
+    /// display name (default: bot id)
+    #[arg(long, default_value = "")]
+    name: String,
+    #[arg(long, default_value = "")]
+    repo_url: String,
+    /// worker checkout dir (default `~/.lobby/work/<lobby>`)
+    #[arg(long, default_value = "")]
+    dir: String,
+    #[arg(long, default_value_t = 2.0)]
+    poll: f64,
+    /// exit (code 3) after this many failed claims in a row — the lobby is gone
+    #[arg(long, default_value_t = 5)]
+    lost_after: i64,
+    /// claim at most one task then exit
+    #[arg(long)]
+    once: bool,
+    #[arg(long, default_value_t = 0)]
+    max_tasks: i64,
+    /// seconds allowed for one task turn
+    #[arg(long, default_value_t = 900)]
+    timeout: u64,
+    #[arg(long, default_value = "hermes")]
+    hermes_bin: String,
+    /// extra args for `hermes chat -q ...`
+    #[arg(long, default_value = "")]
+    hermes_args: String,
+    /// test hook: shell command instead of hermes
+    #[arg(long = "exec", default_value = "")]
+    exec_cmd: String,
+    #[arg(long = "no-local-check")]
+    no_local_check: bool,
+}
+
+fn read_stdin() -> String {
+    use std::io::Read;
+    let mut s = String::new();
+    let _ = std::io::stdin().read_to_string(&mut s);
+    s
+}
+
+fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    let mut last = false;
+    for c in s.trim().chars() {
+        if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+            out.push(c);
+            last = false;
+        } else if !last {
+            out.push('-');
+            last = true;
+        }
+    }
+    let t = out.trim_matches('-').to_string();
+    if t.is_empty() {
+        "bot".into()
+    } else {
+        t
+    }
+}
+
+fn chmod(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    }
+}
+
+fn cmd_up(a: UpArgs) -> i32 {
+    let verify = a.verify.trim().to_string();
+    if (a.gate_verify_only || a.host_writes_only) && verify.is_empty() {
+        eprintln!(
+            "lobby: --gate-verify-only / --host-writes-only run only --verify at the gate (a member's task accept command is shell on this host); pass --verify <command>"
+        );
+        return 2;
+    }
+    if a.auto && verify.is_empty() {
+        eprintln!(
+            "lobby: --auto needs --verify — a 'done' verdict is only accepted when --verify passes on main, so without one auto mode has no proof to stop on"
+        );
+        return 2;
+    }
+    let repo = match std::fs::canonicalize(shellexpand(&a.repo)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("lobby: {}: {e}", a.repo);
+            return 2;
+        }
+    };
+    if !repo.join(".git").exists() {
+        eprintln!(
+            "lobby: {} is not a git working tree (--repo must be your checkout)",
+            repo.display()
+        );
+        return 2;
+    }
+    let dirty = git(
+        &["-C", &repo.to_string_lossy(), "status", "--porcelain"],
+        &repo,
+    );
+    let dirty_s = dirty.stdout.trim().to_string();
+    if !dirty_s.is_empty() {
+        eprintln!(
+            "lobby: server checkout has uncommitted changes; commit/stash them so main stays clean"
+        );
+        eprintln!("{}", dirty_s.chars().take(600).collect::<String>());
+        return 2;
+    }
+    let mut url = a.repo_url.clone();
+    if url.is_empty() {
+        let r = git(
+            &["-C", &repo.to_string_lossy(), "remote", "get-url", "origin"],
+            &repo,
+        );
+        if r.code == 0 {
+            url = r.stdout.trim().to_string();
+        }
+    }
+    if url.is_empty() {
+        eprintln!("lobby: no origin remote and no --repo-url; workers would have nothing to clone");
+        return 2;
+    }
+    let state = PathBuf::from(shellexpand(&a.state.clone().unwrap_or_else(|| {
+        let home = std::env::var("LOBBY_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lobby")
+            });
+        home.join("server").to_string_lossy().to_string()
+    })));
+    if let Err(e) = std::fs::create_dir_all(&state) {
+        eprintln!("lobby: could not create state dir {}: {e}", state.display());
+        return 2;
+    }
+    let state = std::fs::canonicalize(&state).unwrap_or(state);
+    chmod(&state, 0o700);
+
+    let cfg = Config {
+        name: a.name.clone(),
+        goal: a.goal.clone(),
+        repo: repo.clone(),
+        repo_url: url.clone(),
+        verify: verify.clone(),
+        verify_timeout: a.verify_timeout,
+        lease: a.lease,
+        max_attempts: a.max_attempts,
+        gate_verify_only: a.gate_verify_only || a.host_writes_only,
+        host_token: String::new(),
+        host_writes_only: a.host_writes_only,
+        max_body: 12 * 1024 * 1024,
+        state_dir: state.clone(),
+        planner_bin: a.planner_bin.clone(),
+        planner_cmd: a.planner_cmd.clone(),
+        plan_timeout: a.plan_timeout,
+        brain_bin: a.brain_bin.clone(),
+        brain_cmd: a.brain_cmd.clone(),
+        brain_interval: a.brain_interval.max(1.0),
+        auto_mode: a.auto,
+        auto_rounds: a.auto_rounds.max(1),
+        auto_resume_rounds: a.auto_resume_rounds.max(1),
+    };
+    let mut app = match App::open(cfg) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("lobby: could not open state db: {e}");
+            return 2;
+        }
+    };
+    chmod(&state.join("lobby.db"), 0o600);
+    {
+        let st = app.store.lock().unwrap();
+        let cols: Vec<String> = st
+            .conn
+            .prepare("PRAGMA table_info(tasks)")
+            .ok()
+            .and_then(|mut s| {
+                s.query_map([], |r| r.get::<_, String>(1))
+                    .ok()
+                    .map(|it| it.filter_map(|x| x.ok()).collect())
+            })
+            .unwrap_or_default();
+        if !cols.iter().any(|c| c == "patch") {
+            let _ = st
+                .conn
+                .execute("ALTER TABLE tasks ADD COLUMN patch TEXT", []);
+        }
+        if !cols.iter().any(|c| c == "claim_seq") {
+            let _ = st.conn.execute(
+                "ALTER TABLE tasks ADD COLUMN claim_seq INTEGER DEFAULT 0",
+                [],
+            );
+        }
+    }
+    let existing_token = {
+        let st = app.store.lock().unwrap();
+        st.meta_get("host_token").filter(|s| !s.is_empty())
+    };
+    let token = match existing_token {
+        Some(t) => t,
+        None => {
+            let t = random_hex(16);
+            app.meta_set("host_token", &t);
+            t
+        }
+    };
+    app.cfg.host_token = token.clone();
+    let token_path = state.join("host.token");
+    let _ = std::fs::write(&token_path, format!("{token}\n"));
+    chmod(&token_path, 0o600);
+
+    {
+        let st = app.store.lock().unwrap();
+        let _ = st.upsert_lobby(
+            &app.cfg.name,
+            Some(&app.cfg.goal),
+            &repo.to_string_lossy(),
+            &url,
+            &verify,
+            app.cfg.lease,
+        );
+    }
+    app.emit(
+        "lobby.opened",
+        json!({"name": app.cfg.name, "goal": app.cfg.goal}),
+    );
+
+    if !verify.is_empty() {
+        let seed_err = verify_main(&app);
+        if seed_err.is_empty() {
+            println!("[lobby] verify passes on the seed");
+        } else {
+            println!(
+                "[lobby] WARNING: --verify does NOT pass on the seed yet — {}",
+                seed_err.chars().take(240).collect::<String>()
+            );
+            println!(
+                "[lobby] every task gate runs this same verify, so nothing can merge until the repo passes it, and an auto brain can bounce tasks against each other forever. Make the verify incremental: it must pass on the seed and every intermediate state (e.g. run only the test files that exist, pass when there are none)."
+            );
+        }
+    }
+
+    let app = Arc::new(app);
+    lobby_brain::spawn_integrator(app.clone());
+    if a.brain || !a.brain_cmd.is_empty() || a.auto {
+        lobby_brain::spawn_brain(app.clone());
+        println!(
+            "[lobby] master brain on: every {:.0}s via {}",
+            app.cfg.brain_interval,
+            if app.cfg.brain_cmd.is_empty() {
+                format!("{} chat -q", app.cfg.brain_bin)
+            } else {
+                app.cfg.brain_cmd.clone()
+            }
+        );
+    }
+    if app.cfg.auto_mode {
+        println!(
+            "[lobby] auto mode: on — when the board runs dry the brain proposes the next tasks (up to {} passes, then done/stalled/paused)",
+            app.cfg.auto_rounds
+        );
+    }
+
+    let base = if a.advertise.is_empty() {
+        lobby_http::advertise_url(&a.host, a.port)
+    } else {
+        a.advertise.trim_end_matches('/').to_string()
+    };
+    println!("[lobby] '{}' live at {base}/", app.cfg.name);
+    if matches!(a.host.as_str(), "0.0.0.0" | "") && a.advertise.is_empty() {
+        let others: Vec<String> = lobby_http::local_ipv4s()
+            .into_iter()
+            .filter(|ip| !base.ends_with(&format!("//{ip}:{}", a.port)))
+            .map(|ip| format!("http://{ip}:{}", a.port))
+            .collect();
+        if !others.is_empty() {
+            println!(
+                "[lobby] other addresses on this box (use --advertise if joiners reach you there): {}",
+                others.join(", ")
+            );
+        }
+    }
+    println!(
+        "[lobby] host code: {}  host-only writes: {}  gate: {}",
+        token_path.display(),
+        if app.cfg.host_writes_only {
+            "ON"
+        } else {
+            "off"
+        },
+        if app.cfg.gate_verify_only {
+            "verify only"
+        } else {
+            "task accept + verify"
+        }
+    );
+    println!("[lobby] repo {} (origin {url})", app.cfg.repo.display());
+    println!(
+        "[lobby] verify: {}  lease: {:.0}s  max attempts: {}",
+        if verify.is_empty() { "(none)" } else { &verify },
+        app.cfg.lease,
+        app.cfg.max_attempts
+    );
+    println!("[lobby] open the page, type a name, and paste the bot command it gives you");
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+    }
+    if let Err(e) = lobby_http::serve(app, &a.host, a.port) {
+        eprintln!("lobby: server error: {e}");
+        return 1;
+    }
+    0
+}
+
+fn shellexpand(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix("~/") {
+        format!(
+            "{}/{}",
+            std::env::var("HOME").unwrap_or_else(|_| ".".into()),
+            rest
+        )
+    } else {
+        p.to_string()
+    }
+}
+
+fn cmd_join(a: &JoinArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lobby,
+        "POST",
+        "/api/join",
+        None,
+        Some(&json!({"name": a.name})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("join failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let r = r.unwrap_or(Json::Null);
+    let token = r["token"].as_str().unwrap_or("").to_string();
+    let base = a.lobby.trim_end_matches('/').to_string();
+    println!("joined as {}. token: {token}", a.name);
+    println!(
+        "curl -fsSL {base}/lobby -o lobby && chmod +x lobby && ./lobby work --lobby {base} --token={token} --bot {}-1",
+        slugify(&a.name)
+    );
+    println!("# or keep the page open: {base}/");
+    0
+}
+
+fn cmd_task(a: &TaskArgs) -> i32 {
+    let mut spec = a.spec.clone();
+    if spec == "-" {
+        spec = read_stdin();
+    } else if !a.spec_file.is_empty() {
+        spec = std::fs::read_to_string(&a.spec_file).unwrap_or_default();
+    }
+    let touches: Vec<String> = a
+        .touches
+        .split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect();
+    let deps: Vec<i64> = a
+        .deps
+        .split(',')
+        .filter_map(|x| x.trim().parse::<i64>().ok())
+        .collect();
+    let body = json!({
+        "title": a.title, "spec": spec, "touches": touches, "accept": a.accept,
+        "deps": deps, "priority": a.priority
+    });
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/task",
+        Some(&a.lt.token),
+        Some(&body),
+        30,
+    );
+    if st != 200 {
+        eprintln!("add task failed: {}", client::err_text(&r));
+        return 1;
+    }
+    println!("task #{} added", r.unwrap_or(Json::Null)["id"]);
+    0
+}
+
+fn cmd_plan(a: &GoalArgs) -> i32 {
+    let body = if a.goal.is_empty() {
+        json!({})
+    } else {
+        json!({"goal": a.goal})
+    };
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/plan",
+        Some(&a.lt.token),
+        Some(&body),
+        900,
+    );
+    if st != 200 {
+        eprintln!("plan failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let r = r.unwrap_or(Json::Null);
+    let added = r["added"].as_array().cloned().unwrap_or_default();
+    for t in &added {
+        println!(
+            "task #{} {}  touches={}",
+            t["id"],
+            t["title"].as_str().unwrap_or(""),
+            t["touches"]
+                .as_array()
+                .map(|a| a
+                    .iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(","))
+                .unwrap_or_default()
+        );
+    }
+    for e in r["errors"].as_array().cloned().unwrap_or_default() {
+        eprintln!("skipped: {}", e.as_str().unwrap_or(""));
+    }
+    println!("{} tasks added", added.len());
+    0
+}
+
+fn cmd_note(a: &NoteArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/note",
+        Some(&a.lt.token),
+        Some(&json!({"text": a.text})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("note failed: {}", client::err_text(&r));
+        return 1;
+    }
+    0
+}
+
+fn cmd_say(a: &SayArgs) -> i32 {
+    let text = if a.text == "-" {
+        read_stdin()
+    } else {
+        a.text.clone()
+    };
+    let mut body = json!({"text": text});
+    if !a.bot.is_empty() {
+        body["bot"] = json!(a.bot);
+    }
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/note",
+        Some(&a.lt.token),
+        Some(&body),
+        30,
+    );
+    if st != 200 {
+        eprintln!("say failed: {}", client::err_text(&r));
+        return 1;
+    }
+    0
+}
+
+fn cmd_room(a: &RoomArgs) -> i32 {
+    let (st, s) = client::req(&a.lobby, "GET", "/api/state", None, None, 30);
+    if st != 200 || s.is_none() {
+        eprintln!("room failed: {st}");
+        return 1;
+    }
+    let notes = s.unwrap()["notes"].as_array().cloned().unwrap_or_default();
+    let skip = notes.len().saturating_sub(a.last.max(0) as usize);
+    for n in &notes[skip..] {
+        println!(
+            "{}: {}",
+            n["author"].as_str().unwrap_or("?"),
+            n["text"].as_str().unwrap_or("")
+        );
+    }
+    0
+}
+
+fn cmd_requeue(a: &RequeueArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/requeue",
+        Some(&a.lt.token),
+        Some(&json!({"task": a.task})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("requeue failed: {}", client::err_text(&r));
+        return 1;
+    }
+    println!("task #{} back in the pool", a.task);
+    0
+}
+
+fn cmd_invite(a: &InviteArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/invite",
+        Some(&a.lt.token),
+        Some(&json!({"note": a.note})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("invite failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let r = r.unwrap_or(Json::Null);
+    let code = r["code"].as_str().unwrap_or("");
+    println!("{code}");
+    println!("{}/i/{code}", a.lt.lobby.trim_end_matches('/'));
+    0
+}
+
+fn cmd_brief(a: &BriefArgs) -> i32 {
+    let body = if !a.image.is_empty() {
+        let path = PathBuf::from(&a.image);
+        let raw = match std::fs::read(&path) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("brief failed: {e}");
+                return 1;
+            }
+        };
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+        let mime = match ext.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            _ => "image/png",
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&raw);
+        json!({
+            "kind": "image",
+            "data_url": format!("data:{mime};base64,{b64}"),
+            "body": path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
+        })
+    } else {
+        let mut text = a.text.clone();
+        if text == "-" {
+            text = read_stdin();
+        }
+        json!({"kind": if a.link { "link" } else { "text" }, "body": text})
+    };
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/brief",
+        Some(&a.lt.token),
+        Some(&body),
+        30,
+    );
+    if st != 200 {
+        eprintln!("brief failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let r = r.unwrap_or(Json::Null);
+    println!(
+        "brief item #{} added ({})",
+        r["id"],
+        r["kind"].as_str().unwrap_or("")
+    );
+    0
+}
+
+fn cmd_idea(a: &IdeaArgs) -> i32 {
+    let mut text = a.text.clone();
+    if text == "-" {
+        text = read_stdin();
+    }
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/idea",
+        Some(&a.lt.token),
+        Some(&json!({"text": text})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("idea failed: {}", client::err_text(&r));
+        return 1;
+    }
+    println!(
+        "idea #{} sent to the master brain (pending)",
+        r.unwrap_or(Json::Null)["id"]
+    );
+    0
+}
+
+fn cmd_brain(a: &BrainArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/brain",
+        Some(&a.lt.token),
+        Some(&json!({})),
+        620,
+    );
+    if st != 200 {
+        eprintln!("brain failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let r = r.unwrap_or(Json::Null);
+    for i in r["ideas"].as_array().cloned().unwrap_or_default() {
+        let worth = i["worth"].as_bool().unwrap_or(false);
+        let task = i["task"]
+            .as_i64()
+            .map(|t| format!(" → task #{t}"))
+            .unwrap_or_default();
+        println!(
+            "idea #{}: {} — {}{}",
+            i["id"],
+            if worth { "WORTH IT" } else { "not worth it" },
+            i["reason"].as_str().unwrap_or(""),
+            task
+        );
+    }
+    for t in r["tasks"].as_array().cloned().unwrap_or_default() {
+        println!(
+            "brain added task #{}: {}",
+            t["id"],
+            t["title"].as_str().unwrap_or("")
+        );
+    }
+    for e in r["errors"].as_array().cloned().unwrap_or_default() {
+        println!("skipped: {}", e.as_str().unwrap_or(""));
+    }
+    0
+}
+
+fn cmd_auto_resume(a: &AutoResumeArgs) -> i32 {
+    let (st, r) = client::req(
+        &a.lt.lobby,
+        "POST",
+        "/api/auto/resume",
+        Some(&a.lt.token),
+        Some(&json!({})),
+        30,
+    );
+    if st != 200 {
+        eprintln!("auto resume failed: {}", client::err_text(&r));
+        return 1;
+    }
+    let auto = r.unwrap_or(Json::Null)["auto"].clone();
+    println!(
+        "auto resumed: state={} budget {}/{}",
+        auto["state"].as_str().unwrap_or(""),
+        auto["rounds_used"],
+        auto["rounds_max"]
+    );
+    0
+}
+
+fn cmd_status(a: &StatusArgs) -> i32 {
+    let (st, s) = client::req(&a.lobby, "GET", "/api/state", None, None, 30);
+    if st != 200 || s.is_none() {
+        eprintln!("status failed: {st}");
+        return 1;
+    }
+    let s = s.unwrap();
+    let lob = &s["lobby"];
+    println!(
+        "{} — {}",
+        lob["name"].as_str().unwrap_or(""),
+        lob["goal"].as_str().unwrap_or("")
+    );
+    println!(
+        "verify: {}   lease: {}s",
+        lob["verify"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .unwrap_or("(none)"),
+        lob["lease_secs"]
+    );
+    let bots = s["bots"].as_array().cloned().unwrap_or_default();
+    let online = bots
+        .iter()
+        .filter(|b| b["online"].as_bool().unwrap_or(false))
+        .count();
+    println!(
+        "people: {}   bots: {}/{} online",
+        s["members"].as_array().map(|a| a.len()).unwrap_or(0),
+        online,
+        bots.len()
+    );
+    for t in s["tasks"].as_array().cloned().unwrap_or_default() {
+        let extra = match t["claimant"].as_str() {
+            Some(c) if !c.is_empty() => format!(" → {c}"),
+            _ => String::new(),
+        };
+        let state = t["state"].as_str().unwrap_or("");
+        let err = if (state == "open" || state == "blocked") && t["last_error"].is_string() {
+            format!(
+                "   ! {}",
+                t["last_error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(110)
+                    .collect::<String>()
+            )
+        } else {
+            String::new()
+        };
+        let touches = t["touches"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .unwrap_or_default();
+        println!(
+            "  #{:<3} {:<9} [{}]{}  {}{}",
+            t["id"],
+            state,
+            touches,
+            extra,
+            t["title"].as_str().unwrap_or(""),
+            err
+        );
+    }
+    0
+}
+
+fn cmd_work(a: WorkCliArgs) -> i32 {
+    let args = worker::WorkArgs {
+        lobby: a.lobby,
+        token: a.token,
+        bot: a.bot,
+        name: a.name,
+        repo_url: a.repo_url,
+        dir: a.dir,
+        poll: a.poll,
+        lost_after: a.lost_after,
+        once: a.once,
+        max_tasks: a.max_tasks,
+        timeout: a.timeout,
+        hermes_bin: a.hermes_bin,
+        hermes_args: a.hermes_args,
+        exec_cmd: a.exec_cmd,
+        local_check: !a.no_local_check,
+    };
+    worker::cmd_work(&args)
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let code = match cli.cmd {
+        Cmd::Up(a) => cmd_up(a),
+        Cmd::Join(a) => cmd_join(&a),
+        Cmd::Task(a) => cmd_task(&a),
+        Cmd::Plan(a) => cmd_plan(&a),
+        Cmd::Invite(a) => cmd_invite(&a),
+        Cmd::Brief(a) => cmd_brief(&a),
+        Cmd::Idea(a) => cmd_idea(&a),
+        Cmd::AutoResume(a) => cmd_auto_resume(&a),
+        Cmd::Brain(a) => cmd_brain(&a),
+        Cmd::Note(a) => cmd_note(&a),
+        Cmd::Say(a) => cmd_say(&a),
+        Cmd::Room(a) => cmd_room(&a),
+        Cmd::Requeue(a) => cmd_requeue(&a),
+        Cmd::Status(a) => cmd_status(&a),
+        Cmd::Work(a) => cmd_work(a),
+    };
+    let _ = now;
+    std::process::exit(code);
+}

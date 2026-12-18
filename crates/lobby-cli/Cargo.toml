@@ -1,0 +1,24 @@
+[package]
+name = "lobby-cli"
+description = "lobby binary for lobby-multiplayer-rs: host (up), client commands, and the worker (work)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lobby"
+path = "src/main.rs"
+
+[dependencies]
+lobby-core = { path = "../lobby-core" }
+lobby-gate = { path = "../lobby-gate" }
+lobby-brain = { path = "../lobby-brain" }
+lobby-http = { path = "../lobby-http" }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+ureq = { version = "2", features = ["json"] }
+base64 = "0.22"
+
+[dev-dependencies]
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }

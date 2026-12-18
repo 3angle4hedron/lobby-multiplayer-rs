@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/lobby-core"]
+members = [
+    "crates/lobby-core",
+    "crates/lobby-gate",
+    "crates/lobby-brain",
+    "crates/lobby-http",
+    "crates/lobby-cli",
+]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,326 @@
+//! `App`: the shared server state — config, SQLite store, SSE subscribers, the planner and
+//! brain mutexes and the brain wake signal. Everything the HTTP/gate/brain layers do goes
+//! through this one object (the Python used module globals + `LOCK`).
+
+use crate::config::Config;
+use crate::store::{now, Store};
+use rusqlite::params;
+use serde_json::{json, Value as Json};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Condvar, Mutex};
+
+pub struct App {
+    pub cfg: Config,
+    pub store: Mutex<Store>,
+    pub subs: Mutex<Vec<(u64, mpsc::SyncSender<String>)>>,
+    next_sub: AtomicU64,
+    pub plan_lock: Mutex<()>,
+    pub brain_lock: Mutex<()>,
+    pub brain_wake: (Mutex<bool>, Condvar),
+}
+
+impl App {
+    pub fn open(cfg: Config) -> rusqlite::Result<App> {
+        let store = Store::open(&cfg.state_dir.join("lobby.db"))?;
+        Ok(App {
+            cfg,
+            store: Mutex::new(store),
+            subs: Mutex::new(Vec::new()),
+            next_sub: AtomicU64::new(1),
+            plan_lock: Mutex::new(()),
+            brain_lock: Mutex::new(()),
+            brain_wake: (Mutex::new(false), Condvar::new()),
+        })
+    }
+
+    // ------------------------------------------------------------------ events
+    pub fn emit(&self, kind: &str, data: Json) {
+        let ts = now();
+        let raw = serde_json::to_string(&data).unwrap_or_else(|_| "{}".into());
+        let id = {
+            let st = self.store.lock().unwrap();
+            st.insert_event(ts, kind, &raw).unwrap_or(0)
+        };
+        let msg = serde_json::to_string(&json!({
+            "id": id, "ts": ts, "kind": kind, "data": data
+        }))
+        .unwrap_or_default();
+        {
+            let mut subs = self.subs.lock().unwrap();
+            subs.retain(|(_, tx)| tx.send(msg.clone()).is_ok());
+        }
+        if kind == "idea.created" || kind == "task.merged" {
+            self.wake_brain();
+        }
+    }
+
+    /// Register one SSE listener. A bounded queue (500) like the Python `queue.Queue(maxsize=500)`:
+    /// a slow reader loses events instead of growing memory unboundedly.
+    pub fn subscribe(&self) -> (u64, mpsc::Receiver<String>) {
+        let (tx, rx) = mpsc::sync_channel(500);
+        let id = self.next_sub.fetch_add(1, Ordering::SeqCst);
+        self.subs.lock().unwrap().push((id, tx));
+        (id, rx)
+    }
+
+    pub fn unsubscribe(&self, id: u64) {
+        self.subs.lock().unwrap().retain(|(i, _)| *i != id);
+    }
+
+    // ------------------------------------------------------------------ brain wake
+    pub fn wake_brain(&self) {
+        let (lock, cv) = &self.brain_wake;
+        let mut w = lock.lock().unwrap();
+        *w = true;
+        cv.notify_all();
+    }
+
+    /// Wait until woken or `timeout` elapses. Returns true when woken.
+    pub fn wait_brain(&self, timeout: std::time::Duration) -> bool {
+        let (lock, cv) = &self.brain_wake;
+        let mut w = lock.lock().unwrap();
+        if *w {
+            *w = false;
+            return true;
+        }
+        let (mut w2, _) = cv.wait_timeout(w, timeout).unwrap();
+        let was = *w2;
+        *w2 = false;
+        was
+    }
+
+    // ------------------------------------------------------------------ primitives
+    pub fn meta_get(&self, key: &str) -> Option<String> {
+        self.store.lock().unwrap().meta_get(key)
+    }
+
+    pub fn meta_set(&self, key: &str, value: &str) {
+        let st = self.store.lock().unwrap();
+        let _ = st.meta_set(key, value);
+    }
+
+    pub fn lobby_row(&self) -> Json {
+        self.store.lock().unwrap().lobby_row()
+    }
+
+    pub fn auto_status(&self) -> Json {
+        if !self.cfg.auto_mode {
+            return json!({"mode": false});
+        }
+        let used: i64 = self
+            .meta_get("auto_rounds_used")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let bonus: i64 = self
+            .meta_get("auto_rounds_bonus")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        json!({
+            "mode": true,
+            "state": self.meta_get("auto_state").filter(|s| !s.is_empty()).unwrap_or_else(|| "running".into()),
+            "rounds_used": used,
+            "rounds_max": self.cfg.auto_rounds + bonus,
+            "summary": self.meta_get("auto_summary").unwrap_or_default(),
+        })
+    }
+
+    pub fn reap_expired(&self, ts: f64) {
+        let events = {
+            let st = self.store.lock().unwrap();
+            st.reap_expired(ts, self.cfg.max_attempts)
+                .unwrap_or_default()
+        };
+        for e in events {
+            self.emit(
+                e["kind"].as_str().unwrap_or("task.reaped"),
+                e["data"].clone(),
+            );
+        }
+    }
+
+    pub fn claim_task(&self, bot: &str) -> Option<Json> {
+        let ts = now();
+        let (task, events) = {
+            let st = self.store.lock().unwrap();
+            st.claim_task(bot, ts, self.cfg.lease, self.cfg.max_attempts)
+                .unwrap_or((None, Vec::new()))
+        };
+        for e in events {
+            self.emit(
+                e["kind"].as_str().unwrap_or("task.claimed"),
+                e["data"].clone(),
+            );
+        }
+        task
+    }
+
+    pub fn reject_task(&self, tid: i64, bot: Option<&str>, reason: &str) {
+        let ts = now();
+        let ev = {
+            let st = self.store.lock().unwrap();
+            st.reject_task(tid, bot, reason, ts, self.cfg.max_attempts)
+                .unwrap_or(None)
+        };
+        if let Some(e) = ev {
+            self.emit(
+                e["kind"].as_str().unwrap_or("task.rejected"),
+                e["data"].clone(),
+            );
+        }
+    }
+
+    /// Validate + insert a task and emit `task.created` (Python `add_task`).
+    pub fn add_task(
+        &self,
+        title: &str,
+        spec: &str,
+        accept: &str,
+        touches: Option<Vec<String>>,
+        deps: Vec<i64>,
+        priority: i64,
+    ) -> (Option<i64>, String) {
+        let ts = now();
+        let res = {
+            let st = self.store.lock().unwrap();
+            st.add_task(title, spec, accept, touches, deps, priority, ts)
+        };
+        match res {
+            Ok((Some(tid), err)) => {
+                let stored = {
+                    let st = self.store.lock().unwrap();
+                    st.get_task(tid)
+                        .map(|t| (t["title"].clone(), t["touches"].clone(), t["deps"].clone()))
+                        .unwrap_or((json!(title), json!(["*"]), json!([])))
+                };
+                self.emit(
+                    "task.created",
+                    json!({"id": tid, "title": stored.0, "touches": stored.1, "deps": stored.2}),
+                );
+                (Some(tid), err)
+            }
+            Ok((None, err)) => (None, err),
+            Err(e) => (None, e.to_string()),
+        }
+    }
+
+    pub fn snapshot(&self) -> Json {
+        self.reap_expired(now());
+        let t = now();
+        let mut snap = {
+            let st = self.store.lock().unwrap();
+            let mut lob = st.lobby_row();
+            if let Some(o) = lob.as_object_mut() {
+                o.remove("repo");
+            }
+            json!({
+                "lobby": lob,
+                "members": st.members_list(),
+                "bots": st.bots_list(t),
+                "tasks": st.tasks_list().into_iter().map(|mut d| {
+                    if let Some(o) = d.as_object_mut() {
+                        o.remove("patch");
+                        o.remove("claim_seq");
+                    }
+                    d
+                }).collect::<Vec<_>>(),
+                "events": st.recent_events(80),
+                "notes": st.notes_snapshot(40),
+                "brief": st.brief_snapshot(),
+                "ideas": st.ideas_snapshot(),
+            })
+        };
+        // auto_status() takes the store lock itself: never call it while the guard is held.
+        snap["auto"] = self.auto_status();
+        snap
+    }
+
+    pub fn member_from_token(&self, token: Option<&str>) -> Option<Json> {
+        let t = token?;
+        if t.is_empty() {
+            return None;
+        }
+        if !self.cfg.host_token.is_empty() && t == self.cfg.host_token {
+            return Some(
+                json!({"token": self.cfg.host_token, "name": "host", "joined": 0, "role": "host"}),
+            );
+        }
+        self.store.lock().unwrap().member_row(t)
+    }
+
+    // ------------------------------------------------------------------ task/state helpers used by brain + gate
+    pub fn update_task_merged(&self, tid: i64, note: &str) {
+        let ts = now();
+        {
+            let st = self.store.lock().unwrap();
+            let _ = st.conn.execute(
+                "UPDATE tasks SET state='merged', updated=?, last_error=NULL WHERE id=?",
+                params![ts, tid],
+            );
+        }
+        let title = {
+            let st = self.store.lock().unwrap();
+            st.get_task(tid)
+                .map(|t| t["title"].as_str().unwrap_or("").to_string())
+                .unwrap_or_default()
+        };
+        let claimant = {
+            let st = self.store.lock().unwrap();
+            st.get_task(tid)
+                .and_then(|t| t["claimant"].as_str().map(|s| s.to_string()))
+                .unwrap_or_default()
+        };
+        self.emit(
+            "task.merged",
+            json!({"id": tid, "title": title, "bot": claimant, "note": truncate(note, 200)}),
+        );
+    }
+
+    pub fn submit_task(&self, tid: i64, branch: &str, summary: &str, patch: Option<&str>) -> bool {
+        let ts = now();
+        let st = self.store.lock().unwrap();
+        let changed = st
+            .conn
+            .execute(
+                "UPDATE tasks SET state='submitted', branch=?, note=?, patch=?, updated=?,
+                        lease_until=? WHERE id=?",
+                params![
+                    branch,
+                    truncate(summary, 1000),
+                    patch,
+                    ts,
+                    ts + self.cfg.lease,
+                    tid
+                ],
+            )
+            .unwrap_or(0);
+        drop(st);
+        changed == 1
+    }
+
+    pub fn last_submitted(&self) -> Option<Json> {
+        let rows = {
+            let st = self.store.lock().unwrap();
+            let mut stmt = st
+                .conn
+                .prepare(
+                    "SELECT id FROM tasks WHERE state='submitted' ORDER BY updated, id LIMIT 1",
+                )
+                .ok()?;
+            let ids: Vec<i64> = stmt
+                .query_map([], |r| r.get::<_, i64>(0))
+                .ok()?
+                .filter_map(|x| x.ok())
+                .collect();
+            let mut out = None;
+            if let Some(id) = ids.into_iter().next() {
+                out = st.get_task(id);
+            }
+            out
+        };
+        rows
+    }
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}

@@ -18,36 +18,41 @@ Source of truth: `/home/hunter/projects/lobby-multiplayer` @ `7189fbc`
 `integrate`, `integrator_loop`) · `planner` 526–738 · `invites/brief/brain` 739–1096 ·
 `http server` 1097–1852 · `cli client` 1853–2210 · `worker` 2210–2525 · `argparse/main` 2526–2677.
 
-## Rust layout
+## Rust layout — all landed (2026-12-18)
 
 Workspace `crates/`:
 
 | crate | holds | status |
 |---|---|---|
-| `lobby-core` | task rules (touch normalise/overlap/junk/cover/conflict), board + claims (SQLite via `rusqlite`), lease/reap, snapshots | **tasks done** (9 tests vs golden) |
-| `lobby-gate` | git integration: worktree, `gate_check`, `integrate`, junk filtering, verify exit-0 rule | todo |
-| `lobby-http` | HTTP + SSE server (axum or tiny_http), invite tokens, host token | todo |
-| `lobby-brain` | planner / brain / auto loops, JSON extraction, agent-CLI calls | todo |
-| `lobby-cli` | bin `lobby` (`up/join/work/task/note/status/…`) + worker | todo |
+| `lobby-core` | task rules (touch normalise/overlap/junk/cover/conflict), board + claims (SQLite via `rusqlite`), lease/reap, snapshots, `App` shared state, subprocess-with-timeout | **done** — 6 golden tests + 3 unit |
+| `lobby-gate` | git integration: worktree, `gate_check`, `integrate` (branch + patch), touches enforcement, junk filtering, verify exit-0 rule, `verify_main`, agent worktrees | **done** |
+| `lobby-http` | HTTP + SSE server (tiny_http), all routes, invite tokens, host token, brief images, `/lobby` binary, `/repo.bundle`, page | **done** |
+| `lobby-brain` | planner / brain / auto loops, JSON extraction, agent-CLI calls, integrator + brain threads | **done** |
+| `lobby-cli` | bin `lobby` (`up/join/work/task/plan/invite/brief/idea/brain/auto-resume/note/say/room/requeue/status`) + worker, integration suite | **done** — 8 scenarios |
 
 Parity rule (same as boat-studio-rust): Python output is the golden. `golden/tasks_vectors.json`
 is captured from `lobby.py` by `golden/gen_tasks_vectors.py` (38 norm inputs, 841 overlap pairs,
-22 junk paths, 9 cover cases, 9 conflict cases, 8 touch_base inputs). `cargo test` must reproduce
-every value; new modules get their own vectors before the code.
+22 junk paths, 9 cover cases, 9 conflict cases, 8 touch_base inputs). `cargo test` reproduces
+every value.
 
-Test spec: `attack_lock.py`'s 12 scenarios become Rust integration tests one-for-one (they start
-their own bare origin + server checkout + state dir + free port, so the port must keep the same
-CLI surface and HTTP routes).
+Test spec: `attack_lock.py`'s scenarios are ported as Rust integration tests in
+`crates/lobby-cli/tests/lobby_it.rs`: drain, touches (worker bounce + requeue + gate-side patch
+enforcement), fencing (claim_seq across lease expiry), deps, roles (`--host-writes-only` +
+`--gate-verify-only`), plan (through the validator), brain (verdicts, auto done gate, resume),
+bundle (fallback clone + patch submit). Each starts its own bare origin + checkout + state dir +
+free port and drives the real binary.
 
-Open decision: `plugin/desktop/plugin.js` (437 lines) is the Hermes Desktop dashboard. Under the
-Rust-only rule it becomes server-rendered HTML/SSE from `lobby-http` (no JS logic), or an
-egui/wasm view — decide before `lobby-http` lands.
+Dashboard decision: `plugin/desktop/plugin.js` stays out of this repo — the Rust server serves
+the same page (static HTML + fetch/SSE, ported from the Python `PAGE`). The join command now
+fetches the host's binary from `/lobby` instead of `lobby.py`.
 
 ## Template (Luda's repos)
 
-Same shape as `hunterlaidlawwork/boat-studio-rust`: CI = `cargo fmt --check`,
-`cargo clippy --locked --all-targets -- -D warnings`, `cargo test --workspace --locked`,
-`sh -n install.sh`, CLI smoke; release on tag == Cargo version, per-OS build, `SHA256SUMS`,
-`gh release upload`; `install.sh` builds with cargo or fetches the release binary and verifies
-the sha256; `skills/lobby-rs/SKILL.md` in the repo and installed by install.sh into
-`~/.agents/skills/`.
+Shape copied from `hunterlaidlawwork/boat-studio-rust` and LudaLunizz's repos (`the-researcher`,
+`slashRepo`): `Cargo.toml` workspace + `rustfmt.toml` + `clippy.toml`; CI = `cargo fmt --all
+--check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --workspace
+--locked`, `cargo doc` with `RUSTDOCFLAGS=-D warnings`, golden + `sh -n install.sh`; release on
+tag == Cargo version, Ubuntu 22.04 build, `SHA256SUMS.txt`, draft → publish; `audit.yml` weekly
+`cargo audit`; `install.sh` builds with cargo or fetches the release binary and verifies the
+sha256; `skills/lobby-multiplayer-rs/SKILL.md` in the repo, installed by install.sh into
+`~/.agents/skills/`; `examples/demo.sh` is the no-model proof.

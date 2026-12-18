@@ -1,0 +1,11 @@
+[package]
+name = "lobby-brain"
+description = "Planner, master brain and auto mode for lobby-multiplayer-rs: goal to validated tasks, idea verdicts, auto passes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lobby-core = { path = "../lobby-core" }
+lobby-gate = { path = "../lobby-gate" }
+serde_json = "1"

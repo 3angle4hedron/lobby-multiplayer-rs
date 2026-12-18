@@ -1,0 +1,10 @@
+[package]
+name = "lobby-gate"
+description = "Merge gate for lobby-multiplayer-rs: accept/verify in an isolated worktree, touches enforcement, merge and push."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lobby-core = { path = "../lobby-core" }
+serde_json = "1"
