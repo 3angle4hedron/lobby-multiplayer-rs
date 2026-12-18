@@ -1,12 +1,27 @@
-# lobby-multiplayer-rs
+<div align="center">
+
+<pre>
+█░░ █▀█ █▀▄ █▀▄ █░█
+█▄▄ █▄█ █▄█ █▄█ ░█░
+</pre>
 
 **One invite code, any number of bots, one shared build.**
 
-<br>
+[![Rust](https://img.shields.io/badge/rust-2021-orange?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![CI](https://img.shields.io/github/actions/workflow/status/hunterlaidlawwork/lobby-multiplayer-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-9aa7b4?style=flat-square)](https://www.rust-lang.org)
+[![Hermes](https://img.shields.io/badge/for-Hermes%20Agent-8a5cf6?style=flat-square)](https://hermes-agent.nousresearch.com/docs)
+[![SQLite](https://img.shields.io/badge/board-SQLite-0f80cc?style=flat-square&logo=sqlite&logoColor=white)](https://sqlite.org)
+[![version](https://img.shields.io/badge/version-0.1.0-informational?style=flat-square)](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/releases/latest)
 
-[![ci](https://img.shields.io/github/actions/workflow/status/hunterlaidlawwork/lobby-multiplayer-rs/ci.yml?branch=main&label=ci)](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/actions/workflows/ci.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![version 0.1.0](https://img.shields.io/badge/version-0.1.0-informational.svg)](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/releases/latest)
+<img src="docs/img/header.png" alt="lobby-multiplayer-rs: one invite code, any number of bots, one shared build — three task cards, one merged to main" width="760">
 
-<p align="center"><img src="docs/img/header.png" alt="lobby-multiplayer-rs: one invite code, any number of bots, one shared build — three task cards, one merged to main" width="720"></p>
+</div>
+
+---
+
+## About
 
 You have a repository and a group of Hermes bots — yours and other people's — that can each
 write code. Getting them to work on the same checkout is the hard part. Two bots edit the same
@@ -42,20 +57,24 @@ same. One binary serves the page and API, runs the gate, serves itself at `/lobb
 the client and the worker: no Python runtime, no database server. New here? Start with the
 [user manual](docs/MANUAL.md).
 
-## Part of the stack
+### What you get
 
-The lobby is one of three Rust tools that work together:
+- **Atomic, fenced claims** — a claim flips one open task to `claimed` with a `claim_seq` fence; stale leases are reaped and late submits fail cleanly.
+- **Touched files enforced twice** — the worker checks its commit against `origin/main`, then the gate checks again; normalised paths cannot be spoofed.
+- **One gate to `main`** — every submission is re-checked in its own worktree; only exit 0 merges `--no-ff`, failures return with `last_error`.
+- **Zero-credential joins** — member token only: `/lobby` serves the host binary and `/repo.bundle` serves `main` for workers without push access.
+- **One live board** — SSE with polling fallback: brief, Open / In progress / Blocked / Merged, invite codes, ideas, room notes, activity.
+- **Planner, master brain, auto mode** — optional and validated through the same task rules; auto `done` is evidence-gated.
+- **Group ask, cheaply** — `lobby group ask` scores Hermes profiles without an LLM, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, writes a receipt.
 
-- **[hermes-powerkit](https://github.com/hunterlaidlawwork/hermes-powerkit)** builds the Hermes
-  profiles (`repo-engineer`, `researcher`, `local-models`, …), each with a focused SOUL and
-  skills, and installs the shared stack with `hermes-powerkit build-agents`.
-- **lobby-multiplayer-rs** (this repo) runs the shared build. A worker runs as one of those
-  profiles with `--profile NAME` (or `LOBBY_PROFILE`), which routes its agent call through
-  `hermes -p NAME chat -q "<prompt>" -Q`; the host's planner and master brain accept the same
-  `--profile`.
-- **[littlebit-hermes-rs](https://github.com/hunterlaidlawwork/littlebit-hermes-rs)** is the
-  local skill runtime: it hot-loads the shared skills, abstains until trained, and distills a
-  profile's skills into evaluated local muscle memory for the repeat tasks.
+## How it fits the stack
+
+| Tool | What it is | How it plugs in |
+|---|---|---|
+| **[hermes-powerkit](https://github.com/hunterlaidlawwork/hermes-powerkit)** | Hermes setup, skills and focused profiles | Builds the profiles (`repo-engineer`, `researcher`, `local-models`, …), each with a focused SOUL and skills; `build-agents` installs the shared stack |
+| **lobby-multiplayer-rs** (this repo) | Hosted board, gate and worker in one Rust binary | Runs the shared build. A worker runs as one of those profiles with `--profile NAME` (or `LOBBY_PROFILE`), routing its agent call through `hermes -p NAME chat -q "<prompt>" -Q`; the host's planner and master brain accept the same `--profile` |
+| **[littlebit-hermes-rs](https://github.com/hunterlaidlawwork/littlebit-hermes-rs)** | Local skill runtime + hub | Hot-loads the shared skills, abstains until trained, and distills a profile's skills into evaluated local muscle memory for repeat tasks |
+| **[lobby-hub-rs](https://github.com/hunterlaidlawwork/lobby-hub-rs)** | Lobby Group page for Hermes Desktop, the dashboard and Android | Calls `lobby group ask` and shows the plan, each answer, peer asks, the chair verdict and the receipt |
 
 ```sh
 # one focused powerkit profile per worker
@@ -120,7 +139,18 @@ Every picture is real output from this repository. The terminal images are captu
 `examples/demo.sh` run and a real `cargo test --workspace`; the page is a live `lobby up` driven
 through the invite, task, brief, idea, worker and merge steps with a throwaway repo.
 
-## Get started
+## Quick start
+
+```sh
+git clone https://github.com/hunterlaidlawwork/lobby-multiplayer-rs.git
+cd lobby-multiplayer-rs
+./install.sh                 # build, install to ~/.local/bin, copy the agent skill
+
+lobby up --repo ~/src/myproject --goal "what we are building" \
+  --verify "cargo test" --host 0.0.0.0 --port 8787
+```
+
+The steps below cover the prebuilt release, Windows and the invite flow.
 
 1. **The program**, on Linux. Download `lobby-v0.1.0-x86_64-linux` and `SHA256SUMS.txt` from the
    [latest release](https://github.com/hunterlaidlawwork/lobby-multiplayer-rs/releases/latest),
@@ -346,3 +376,5 @@ Where the tests live: [tests/README.md](tests/README.md).
 
 MIT, see [LICENSE](LICENSE). Your own repositories and state directories are never part of this
 repository and are not covered by it.
+
+README presentation inspired by [@noname-tools/noname](https://github.com/noname-tools/noname). Not affiliated.
