@@ -6,8 +6,9 @@ description: "Use when working on, hosting, joining or testing the Rust rebuild 
 # lobby-multiplayer-rs
 
 A live multiplayer build lobby for Hermes bots, rebuilt in Rust — one `lobby` binary does
-server, integrator, worker and CLI. Source of truth: `/home/hunter/Projects/lobby-multiplayer-rs`.
-The Python original (`~/projects/lobby-multiplayer`, `lobby.py` @ `7189fbc`) is the parity spec.
+server, integrator, worker and CLI. Source of truth: this repository.
+The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/scripts/lobby.py`
+@ `7189fbc`) is the parity spec; the product has no Python runtime.
 
 ## Run it
 
@@ -17,7 +18,7 @@ The Python original (`~/projects/lobby-multiplayer`, `lobby.py` @ `7189fbc`) is 
   `lobby.py`, so either binary can open it).
 - Join: `lobby join --lobby URL --name NAME` → token + the worker command.
   The page's command fetches the host's binary: `curl -fsSL URL/lobby -o lobby && chmod +x lobby
-  && ./lobby work --lobby URL --token=<T> --bot <slug>-1`.
+  && ./lobby work --lobby URL --token=*** --bot <slug>-1`.
 - Worker: `lobby work --lobby URL --token T --bot NAME [--once] [--exec 'cmd'] [--dir DIR]`.
   `--exec` swaps Hermes for a shell stub (tests). The worker claims a task, works in a private
   git worktree, heartbeats the claim (`claim_seq` fence), checks touches, commits, pushes the
@@ -34,12 +35,16 @@ The Python original (`~/projects/lobby-multiplayer`, `lobby.py` @ `7189fbc`) is 
 
 ## Build and verify
 
-- `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings`,
-  `cargo test --workspace --locked` → 17 tests (6 golden parity, 3 unit, 8 integration).
-- `sh examples/demo.sh` is the no-model end-to-end proof (host → join → task → worker → merge).
-- `sh install.sh` builds/fetches the binary, installs `~/.local/bin/lobby` and this skill.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+  `cargo test --workspace` → 18 tests (6 golden parity, 3 unit, 9 integration).
+- `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items` builds the docs clean.
+- `LOBBY_BIN=target/release/lobby sh examples/demo.sh` is the no-model end-to-end proof
+  (host → join → task → worker → merge).
+- `PREFIX=/tmp/lobby-prefix sh install.sh` installs the binary and copies this skill into
+  `$HOME/.agents/skills/productivity/lobby-multiplayer-rs/` (`SKILLS_DIR` overrides).
 - Parity vectors: `golden/tasks_vectors.json` captured from Python `lobby.py` by
-  `golden/gen_tasks_vectors.py` (run only to refresh vectors; the product has no Python).
+  `golden/gen_tasks_vectors.py` (reference-only generator; run only to refresh vectors).
 - Shared state rules that bit the port and are pinned by tests: never call `auto_status` while
   the store lock is held; `row_dict` is idempotent; `claim_seq` is bumped on claim and on
-  requeue; touched-path checks run at the worker commit AND in the gate (branch + patch paths).
+  requeue; touched-path checks run at the worker commit AND in the gate (branch + patch paths);
+  SSE flushes every chunk (tiny_http's default Response buffering stalls an idle stream).

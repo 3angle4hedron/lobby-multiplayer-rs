@@ -30,3 +30,12 @@ version / commit.
 - `/repo.bundle` and `/lobby` are unauthenticated: anyone who can reach the lobby URL gets
   `main` and the server binary — the same thing joining gives away by design.
 - `git` output and model output are shown to the host on the console; that is the console.
+
+## Automated checks
+
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy with `-D warnings`, the test
+suite, rustdoc with `-D warnings`, a release build, shell syntax checks and the no-model demo.
+`.github/workflows/audit.yml` runs `cargo audit` on lockfile changes and weekly. Release
+archives publish `SHA256SUMS.txt`; `install.sh` verifies the checksum before installing a
+prebuilt binary. `host.token` is written 0600 inside a 0700 state directory and is never included
+in `/api/state`, events, the page or the served binary.

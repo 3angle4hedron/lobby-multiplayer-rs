@@ -106,10 +106,7 @@ pub fn new_invite_code() -> String {
 
 /// Invite codes read aloud/typed: case, spaces and dashes do not matter.
 pub fn norm_code(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect::<String>()
-        .to_ascii_uppercase()
+    raw.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase()
 }
 
 // ------------------------------------------------------------------ JSON extraction
@@ -174,12 +171,9 @@ fn balanced_end(s: &str) -> Option<usize> {
 fn touch_string(v: &Json) -> Option<Vec<String>> {
     match v {
         Json::Null => None,
-        Json::String(s) => Some(
-            s.split(',')
-                .map(|x| x.trim().to_string())
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>(),
-        ),
+        Json::String(s) => {
+            Some(s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>())
+        }
         Json::Array(a) => Some(
             a.iter()
                 .map(|x| match x {
@@ -202,10 +196,7 @@ fn deps_from(v: &Json) -> Vec<i64> {
                 _ => None,
             })
             .collect(),
-        Json::String(s) => s
-            .split(',')
-            .filter_map(|x| x.trim().parse::<i64>().ok())
-            .collect(),
+        Json::String(s) => s.split(',').filter_map(|x| x.trim().parse::<i64>().ok()).collect(),
         _ => Vec::new(),
     };
     out.sort_unstable();
@@ -215,12 +206,7 @@ fn deps_from(v: &Json) -> Vec<i64> {
 
 // ------------------------------------------------------------------ planner
 fn files_list(app: &App, limit: usize) -> Vec<String> {
-    git(&["ls-files"], &app.cfg.repo)
-        .stdout
-        .lines()
-        .take(limit)
-        .map(|s| s.to_string())
-        .collect()
+    git(&["ls-files"], &app.cfg.repo).stdout.lines().take(limit).map(|s| s.to_string()).collect()
 }
 
 pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
@@ -247,57 +233,21 @@ pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
         .unwrap()
         .notes_tail(25, 0)
         .iter()
-        .map(|n| {
-            format!(
-                "{}: {}",
-                n["author"].as_str().unwrap_or(""),
-                n["text"].as_str().unwrap_or("")
-            )
-        })
+        .map(|n| format!("{}: {}", n["author"].as_str().unwrap_or(""), n["text"].as_str().unwrap_or("")))
         .collect();
 
     let prompt = fill(
         PLAN_PROMPT,
         &[
-            (
-                "@@GOAL@@",
-                if goal.is_empty() {
-                    "(no goal set)"
-                } else {
-                    goal
-                },
-            ),
-            (
-                "@@FILES@@",
-                &if files.is_empty() {
-                    "(empty repo)".to_string()
-                } else {
-                    files.join("\n")
-                },
-            ),
-            (
-                "@@EXISTING@@",
-                &if existing.is_empty() {
-                    "(none)".to_string()
-                } else {
-                    existing.join("\n")
-                },
-            ),
-            (
-                "@@CHAT@@",
-                &if chat.is_empty() {
-                    "(quiet)".to_string()
-                } else {
-                    chat.join("\n")
-                },
-            ),
+            ("@@GOAL@@", if goal.is_empty() { "(no goal set)" } else { goal }),
+            ("@@FILES@@", &if files.is_empty() { "(empty repo)".to_string() } else { files.join("\n") }),
+            ("@@EXISTING@@", &if existing.is_empty() { "(none)".to_string() } else { existing.join("\n") }),
+            ("@@CHAT@@", &if chat.is_empty() { "(quiet)".to_string() } else { chat.join("\n") }),
         ],
     );
 
-    let envs = vec![
-        ("LOBBY_PLAN_PROMPT".to_string(), prompt.clone()),
-        ("LOBBY_PLAN_GOAL".to_string(), goal.to_string()),
-    ];
+    let envs =
+        vec![("LOBBY_PLAN_PROMPT".to_string(), prompt.clone()), ("LOBBY_PLAN_GOAL".to_string(), goal.to_string())];
     // The planner is an agent with tools; never run it in REPO — use a throwaway worktree and
     // discard what the agent leaves behind.
     let (root, cwd, had) = agent_worktree(app, "lobby-plan-");
@@ -325,27 +275,14 @@ pub fn run_planner(app: &App, goal: &str) -> (Option<Vec<Json>>, String) {
         return (None, format!("planner timed out after {timeout}s"));
     }
     if p.code != 0 {
-        return (
-            None,
-            format!(
-                "planner exited {}: {}",
-                p.code,
-                tail(&format!("{}{}", p.stdout, p.stderr), 800)
-            ),
-        );
+        return (None, format!("planner exited {}: {}", p.code, tail(&format!("{}{}", p.stdout, p.stderr), 800)));
     }
     match extract_json(&p.stdout) {
         Some(obj) if obj.is_object() && obj["tasks"].is_array() => {
             let items = obj["tasks"].as_array().cloned().unwrap_or_default();
             (Some(items), String::new())
         }
-        _ => (
-            None,
-            format!(
-                "planner did not return {{\"tasks\": [...]}}: {}",
-                tail(&p.stdout, 400)
-            ),
-        ),
+        _ => (None, format!("planner did not return {{\"tasks\": [...]}}: {}", tail(&p.stdout, 400))),
     }
 }
 
@@ -354,14 +291,8 @@ pub fn apply_plan(app: &App, items: &[Json]) -> Json {
     let mut added: Vec<Json> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let mut keymap: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-    let known: std::collections::HashSet<i64> = app
-        .store
-        .lock()
-        .unwrap()
-        .tasks_list()
-        .iter()
-        .filter_map(|r| r["id"].as_i64())
-        .collect();
+    let known: std::collections::HashSet<i64> =
+        app.store.lock().unwrap().tasks_list().iter().filter_map(|r| r["id"].as_i64()).collect();
 
     for (idx, it) in items.iter().enumerate() {
         let Some(obj) = it.as_object() else {
@@ -384,26 +315,16 @@ pub fn apply_plan(app: &App, items: &[Json]) -> Json {
         let depends_on: Vec<String> = obj
             .get("depends_on")
             .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .map(|x| x.as_str().unwrap_or("").to_string())
-                    .collect()
-            })
+            .map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect())
             .unwrap_or_default();
-        let missing: Vec<&String> = depends_on
-            .iter()
-            .filter(|d| !keymap.contains_key(*d))
-            .collect();
+        let missing: Vec<&String> = depends_on.iter().filter(|d| !keymap.contains_key(*d)).collect();
         if !missing.is_empty() {
             errors.push(format!(
                 "{key} ({title_dbg}): depends_on {missing:?} is not an earlier task key — task skipped so it cannot run without its prerequisite"
             ));
             continue;
         }
-        let mut deps: Vec<i64> = depends_on
-            .iter()
-            .filter_map(|d| keymap.get(d).copied())
-            .collect();
+        let mut deps: Vec<i64> = depends_on.iter().filter_map(|d| keymap.get(d).copied()).collect();
         let num: Vec<i64> = obj
             .get("deps")
             .and_then(|v| v.as_array())
@@ -418,11 +339,7 @@ pub fn apply_plan(app: &App, items: &[Json]) -> Json {
             })
             .unwrap_or_default();
         let minted: std::collections::HashSet<i64> = keymap.values().copied().collect();
-        let bad_num: Vec<i64> = num
-            .iter()
-            .filter(|d| !known.contains(d) && !minted.contains(d))
-            .copied()
-            .collect();
+        let bad_num: Vec<i64> = num.iter().filter(|d| !known.contains(d) && !minted.contains(d)).copied().collect();
         if !bad_num.is_empty() {
             errors.push(format!(
                 "{key} ({title_dbg}): deps {bad_num:?} do not exist — task skipped so it cannot run without its prerequisite"
@@ -433,19 +350,10 @@ pub fn apply_plan(app: &App, items: &[Json]) -> Json {
         let title = obj.get("title").and_then(|v| v.as_str()).unwrap_or("");
         let spec = obj.get("spec").and_then(|v| v.as_str()).unwrap_or("");
         let accept = obj.get("accept").and_then(|v| v.as_str()).unwrap_or("");
-        let touches = obj
-            .get("touches")
-            .and_then(touch_string)
-            .filter(|v| !v.is_empty())
-            .or_else(|| Some(vec!["*".to_string()]));
-        let (tid, err) = app.add_task(
-            title,
-            spec,
-            accept,
-            touches,
-            deps,
-            obj.get("priority").and_then(|v| v.as_i64()).unwrap_or(0),
-        );
+        let touches =
+            obj.get("touches").and_then(touch_string).filter(|v| !v.is_empty()).or_else(|| Some(vec!["*".to_string()]));
+        let (tid, err) =
+            app.add_task(title, spec, accept, touches, deps, obj.get("priority").and_then(|v| v.as_i64()).unwrap_or(0));
         match tid {
             None => errors.push(format!("{key} ({title_dbg}): {err}")),
             Some(tid) => {
@@ -477,13 +385,7 @@ fn brief_text(app: &App, limit: usize) -> String {
     }
     let out: Vec<String> = rows
         .iter()
-        .map(|r| {
-            format!(
-                "[{}] {}",
-                r["kind"].as_str().unwrap_or(""),
-                r["body"].as_str().unwrap_or("")
-            )
-        })
+        .map(|r| format!("[{}] {}", r["kind"].as_str().unwrap_or(""), r["body"].as_str().unwrap_or("")))
         .collect();
     out.join("\n").chars().take(limit).collect()
 }
@@ -530,38 +432,20 @@ fn brain_inputs(app: &App) -> BrainInputs {
     let merged_rows = st.merged_recent(12);
     let ideas = st.pending_ideas();
     let ameta_state = st.meta_get("auto_state");
-    let rounds_used: i64 = st
-        .meta_get("auto_rounds_used")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let rounds_bonus: i64 = st
-        .meta_get("auto_rounds_bonus")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    let chat_floor: i64 = st
-        .meta_get("auto_chat_floor")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
+    let rounds_used: i64 = st.meta_get("auto_rounds_used").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let rounds_bonus: i64 = st.meta_get("auto_rounds_bonus").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let chat_floor: i64 = st.meta_get("auto_chat_floor").and_then(|s| s.parse().ok()).unwrap_or(0);
     let chat: Vec<String> = st
         .notes_tail(25, chat_floor)
         .iter()
-        .map(|n| {
-            format!(
-                "{}: {}",
-                n["author"].as_str().unwrap_or(""),
-                n["text"].as_str().unwrap_or("")
-            )
-        })
+        .map(|n| format!("{}: {}", n["author"].as_str().unwrap_or(""), n["text"].as_str().unwrap_or("")))
         .collect();
     let seen: std::collections::HashSet<i64> = st
         .meta_get("brain_merged_ids")
         .and_then(|s| serde_json::from_str::<Vec<i64>>(&s).ok())
         .map(|v| v.into_iter().collect())
         .unwrap_or_default();
-    let merged_ids: Vec<i64> = merged_rows
-        .iter()
-        .filter_map(|r| r["id"].as_i64())
-        .collect();
+    let merged_ids: Vec<i64> = merged_rows.iter().filter_map(|r| r["id"].as_i64()).collect();
     let new_merged: Vec<String> = merged_rows
         .iter()
         .filter(|r| !seen.contains(&r["id"].as_i64().unwrap_or(0)))
@@ -576,15 +460,11 @@ fn brain_inputs(app: &App) -> BrainInputs {
         .collect();
     let counts = st.task_state_counts();
     drop(st);
-    let busy: i64 = ["open", "claimed", "submitted", "blocked"]
-        .iter()
-        .map(|s| counts.get(*s).copied().unwrap_or(0))
-        .sum();
+    let busy: i64 =
+        ["open", "claimed", "submitted", "blocked"].iter().map(|s| counts.get(*s).copied().unwrap_or(0)).sum();
     let auto_state_ok = !matches!(ameta_state.as_deref(), Some("done" | "stalled" | "paused"));
-    let auto_ready = app.cfg.auto_mode
-        && auto_state_ok
-        && rounds_used < app.cfg.auto_rounds + rounds_bonus
-        && busy == 0;
+    let auto_ready =
+        app.cfg.auto_mode && auto_state_ok && rounds_used < app.cfg.auto_rounds + rounds_bonus && busy == 0;
 
     BrainInputs {
         goal: lob["goal"].as_str().unwrap_or("").to_string(),
@@ -601,13 +481,7 @@ fn brain_inputs(app: &App) -> BrainInputs {
 }
 
 /// Run the host's agent (or a test command) in a throwaway worktree; return (stdout, err).
-fn run_agent(
-    app: &App,
-    prompt: &str,
-    cmd: &str,
-    bin: &str,
-    timeout: u64,
-) -> (Option<String>, String) {
+fn run_agent(app: &App, prompt: &str, cmd: &str, bin: &str, timeout: u64) -> (Option<String>, String) {
     let (root, cwd, had) = agent_worktree(app, "lobby-brain-");
     let res = if !cmd.is_empty() {
         run_shell(cmd, &cwd, Some(prompt), &[], timeout)
@@ -628,14 +502,7 @@ fn run_agent(
             if p.timed_out {
                 (None, format!("agent timed out after {timeout}s"))
             } else if p.code != 0 {
-                (
-                    None,
-                    format!(
-                        "agent exited {}: {}",
-                        p.code,
-                        tail(&format!("{}{}", p.stdout, p.stderr), 600)
-                    ),
-                )
+                (None, format!("agent exited {}: {}", p.code, tail(&format!("{}{}", p.stdout, p.stderr), 600)))
             } else {
                 (Some(p.stdout), String::new())
             }
@@ -658,39 +525,11 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
     let prompt = fill(
         BRAIN_PROMPT,
         &[
-            (
-                "@@GOAL@@",
-                if inp.goal.is_empty() {
-                    "(no goal set)"
-                } else {
-                    &inp.goal
-                },
-            ),
+            ("@@GOAL@@", if inp.goal.is_empty() { "(no goal set)" } else { &inp.goal }),
             ("@@BRIEF@@", &inp.brief),
-            (
-                "@@FILES@@",
-                &if inp.files.is_empty() {
-                    "(empty repo)".to_string()
-                } else {
-                    inp.files.join("\n")
-                },
-            ),
-            (
-                "@@BOARD@@",
-                &if inp.board.is_empty() {
-                    "(no tasks yet)".to_string()
-                } else {
-                    inp.board.join("\n")
-                },
-            ),
-            (
-                "@@MERGED@@",
-                &if inp.merged.is_empty() {
-                    "(nothing new)".to_string()
-                } else {
-                    inp.merged.join("\n")
-                },
-            ),
+            ("@@FILES@@", &if inp.files.is_empty() { "(empty repo)".to_string() } else { inp.files.join("\n") }),
+            ("@@BOARD@@", &if inp.board.is_empty() { "(no tasks yet)".to_string() } else { inp.board.join("\n") }),
+            ("@@MERGED@@", &if inp.merged.is_empty() { "(nothing new)".to_string() } else { inp.merged.join("\n") }),
             (
                 "@@IDEAS@@",
                 &if inp.ideas.is_empty() {
@@ -710,24 +549,11 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
                         .join("\n")
                 },
             ),
-            (
-                "@@CHAT@@",
-                &if inp.chat.is_empty() {
-                    "(quiet)".to_string()
-                } else {
-                    inp.chat.join("\n")
-                },
-            ),
+            ("@@CHAT@@", &if inp.chat.is_empty() { "(quiet)".to_string() } else { inp.chat.join("\n") }),
             ("@@AUTO@@", if auto { AUTO_BLOCK } else { "" }),
         ],
     );
-    let (out, err) = run_agent(
-        app,
-        &prompt,
-        &app.cfg.brain_cmd,
-        &app.cfg.brain_bin,
-        app.cfg.plan_timeout,
-    );
+    let (out, err) = run_agent(app, &prompt, &app.cfg.brain_cmd, &app.cfg.brain_bin, app.cfg.plan_timeout);
     if !err.is_empty() {
         return (None, err);
     }
@@ -735,19 +561,10 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
     let mut obj = match extract_json(&out) {
         Some(o) if o.is_object() && (o.get("ideas").is_some() || o.get("tasks").is_some()) => o,
         _ => {
-            return (
-                None,
-                format!(
-                    "brain did not return {{\"ideas\": [...], \"tasks\": [...]}}: {}",
-                    tail(&out, 300)
-                ),
-            )
+            return (None, format!("brain did not return {{\"ideas\": [...], \"tasks\": [...]}}: {}", tail(&out, 300)))
         }
     };
-    app.meta_set(
-        "brain_last_raw",
-        &out.chars().take(20000).collect::<String>(),
-    );
+    app.meta_set("brain_last_raw", &out.chars().take(20000).collect::<String>());
 
     let mut done_refused = String::new();
     if obj.get("done") == Some(&json!(true)) {
@@ -771,19 +588,11 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
         if done_refused.is_empty() {
             app.meta_set("auto_state", "done");
             app.meta_set("auto_summary", &summary);
-            app.meta_set(
-                "brain_merged_ids",
-                &serde_json::to_string(&inp.merged_ids).unwrap_or_else(|_| "[]".into()),
-            );
+            app.meta_set("brain_merged_ids", &serde_json::to_string(&inp.merged_ids).unwrap_or_else(|_| "[]".into()));
             app.emit("lobby.done", json!({"summary": summary}));
-            println!(
-                "[lobby] auto: build complete — {}",
-                summary.chars().take(120).collect::<String>()
-            );
+            println!("[lobby] auto: build complete — {}", summary.chars().take(120).collect::<String>());
             return (
-                Some(
-                    json!({"done": true, "summary": summary, "ideas": [], "tasks": [], "errors": []}),
-                ),
+                Some(json!({"done": true, "summary": summary, "ideas": [], "tasks": [], "errors": []})),
                 String::new(),
             );
         }
@@ -813,54 +622,31 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
         }
         let short: String = done_refused.chars().take(300).collect();
         app.emit("auto.done_refused", json!({"reason": short}));
-        println!(
-            "[lobby] auto: done REFUSED — {}",
-            done_refused.chars().take(160).collect::<String>()
-        );
+        println!("[lobby] auto: done REFUSED — {}", done_refused.chars().take(160).collect::<String>());
     }
-    app.meta_set(
-        "brain_merged_ids",
-        &serde_json::to_string(&inp.merged_ids).unwrap_or_else(|_| "[]".into()),
-    );
+    app.meta_set("brain_merged_ids", &serde_json::to_string(&inp.merged_ids).unwrap_or_else(|_| "[]".into()));
     if auto {
         let idea_tasks = obj
             .get("ideas")
             .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter(|i| i.get("task").map(|t| t.is_object()).unwrap_or(false))
-                    .count()
-            })
+            .map(|a| a.iter().filter(|i| i.get("task").map(|t| t.is_object()).unwrap_or(false)).count())
             .unwrap_or(0);
         let added = res["tasks"].as_array().map(|a| a.len()).unwrap_or(0) + idea_tasks;
         let used = meta_i64(app, "auto_rounds_used") + 1;
-        let streak = if added > 0 {
-            0
-        } else {
-            meta_i64(app, "auto_streak") + 1
-        };
+        let streak = if added > 0 { 0 } else { meta_i64(app, "auto_streak") + 1 };
         app.meta_set("auto_rounds_used", &used.to_string());
         app.meta_set("auto_streak", &streak.to_string());
         if let Some(o) = res.as_object_mut() {
-            o.insert(
-                "auto".into(),
-                json!({"pass": used, "added": added, "streak": streak}),
-            );
+            o.insert("auto".into(), json!({"pass": used, "added": added, "streak": streak}));
         }
         let cap = app.cfg.auto_rounds + meta_i64(app, "auto_rounds_bonus");
         if streak >= 2 {
             app.meta_set("auto_state", "stalled");
-            app.emit(
-                "lobby.stalled",
-                json!({"reason": "the master brain proposed nothing on an empty board twice"}),
-            );
+            app.emit("lobby.stalled", json!({"reason": "the master brain proposed nothing on an empty board twice"}));
             println!("[lobby] auto: stalled (two empty proposals) — auto stopped");
         } else if used >= cap {
             app.meta_set("auto_state", "paused");
-            app.emit(
-                "lobby.paused",
-                json!({"reason": format!("auto budget spent ({used}/{cap} passes)")}),
-            );
+            app.emit("lobby.paused", json!({"reason": format!("auto budget spent ({used}/{cap} passes)")}));
             println!("[lobby] auto: paused (budget spent, {used}/{cap})");
         }
     }
@@ -870,30 +656,21 @@ pub fn run_brain(app: &App, force: bool) -> (Option<Json>, String) {
 /// Apply one brain verdict: brain tasks first, then idea verdicts (whole, unchecked).
 pub fn apply_brain(app: &App, obj: &Json) -> Json {
     let mut res = json!({"ideas": [], "tasks": [], "errors": []});
-    let mut existing: std::collections::HashSet<String> =
-        app.store.lock().unwrap().existing_titles();
+    let mut existing: std::collections::HashSet<String> = app.store.lock().unwrap().existing_titles();
 
     if let Some(tasks) = obj.get("tasks").and_then(|v| v.as_array()) {
         for t in tasks.iter().take(8) {
             if !t.is_object() {
                 continue;
             }
-            let title: String = t
-                .get("title")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(200)
-                .collect();
+            let title: String =
+                t.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(200).collect();
             if title.is_empty() || existing.contains(&title) {
                 continue;
             }
             let touches = match t.get("touches") {
                 None | Some(Json::Null) => Some(vec!["*".to_string()]),
-                Some(v) => touch_string(v)
-                    .filter(|x| !x.is_empty())
-                    .or_else(|| Some(vec!["*".to_string()])),
+                Some(v) => touch_string(v).filter(|x| !x.is_empty()).or_else(|| Some(vec!["*".to_string()])),
             };
             let (tid, terr) = app.add_task(
                 &title,
@@ -904,16 +681,10 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
                 0,
             );
             match tid {
-                None => res["errors"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!(format!("{title}: {terr}"))),
+                None => res["errors"].as_array_mut().unwrap().push(json!(format!("{title}: {terr}"))),
                 Some(tid) => {
                     existing.insert(title.clone());
-                    res["tasks"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(json!({"id": tid, "title": title}));
+                    res["tasks"].as_array_mut().unwrap().push(json!({"id": tid, "title": title}));
                 }
             }
         }
@@ -924,7 +695,9 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
             if !it.is_object() {
                 continue;
             }
-            let Some(iid) = it.get("id").and_then(|v| v.as_i64()) else {
+            let Some(iid) =
+                it.get("id").and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok())))
+            else {
                 continue;
             };
             let Some(row) = app.store.lock().unwrap().idea_row(iid) else {
@@ -934,13 +707,7 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
                 continue;
             }
             let worth = it.get("worth").and_then(|v| v.as_bool()).unwrap_or(false);
-            let reason: String = it
-                .get("reason")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .chars()
-                .take(500)
-                .collect();
+            let reason: String = it.get("reason").and_then(|v| v.as_str()).unwrap_or("").chars().take(500).collect();
             let task = it.get("task").filter(|t| t.is_object());
             let mut tid: Option<i64> = None;
             let mut terr = String::new();
@@ -948,9 +715,7 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
                 if let Some(task) = task {
                     let touches = match task.get("touches") {
                         None | Some(Json::Null) => Some(vec!["*".to_string()]),
-                        Some(v) => touch_string(v)
-                            .filter(|x| !x.is_empty())
-                            .or_else(|| Some(vec!["*".to_string()])),
+                        Some(v) => touch_string(v).filter(|x| !x.is_empty()).or_else(|| Some(vec!["*".to_string()])),
                     };
                     let (id, e) = app.add_task(
                         task.get("title").and_then(|v| v.as_str()).unwrap_or(""),
@@ -982,10 +747,7 @@ pub fn apply_brain(app: &App, obj: &Json) -> Json {
                         "task": null, "accepted": false
                     }),
                 );
-                res["errors"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!(format!("idea #{iid}: {terr}")));
+                res["errors"].as_array_mut().unwrap().push(json!(format!("idea #{iid}: {terr}")));
                 continue;
             }
             let _ = app.store.lock().unwrap().update_idea_verdict(
@@ -1019,14 +781,8 @@ pub fn brain_tick(app: &App, force: bool) -> bool {
     let (res, err) = run_brain(app, force);
     drop(guard);
     if !err.is_empty() {
-        println!(
-            "[lobby] brain: {}",
-            err.chars().take(300).collect::<String>()
-        );
-        app.emit(
-            "brain.error",
-            json!({"error": err.chars().take(300).collect::<String>()}),
-        );
+        println!("[lobby] brain: {}", err.chars().take(300).collect::<String>());
+        app.emit("brain.error", json!({"error": err.chars().take(300).collect::<String>()}));
         return true;
     }
     if let Some(r) = res {
@@ -1035,14 +791,8 @@ pub fn brain_tick(app: &App, force: bool) -> bool {
         }
         let n_i = r["ideas"].as_array().map(|a| a.len()).unwrap_or(0);
         let n_t = r["tasks"].as_array().map(|a| a.len()).unwrap_or(0);
-        let errs: Vec<Json> = r["errors"]
-            .as_array()
-            .map(|a| a.iter().take(3).cloned().collect())
-            .unwrap_or_default();
-        app.emit(
-            "brain.tick",
-            json!({"ideas": n_i, "tasks": n_t, "errors": errs}),
-        );
+        let errs: Vec<Json> = r["errors"].as_array().map(|a| a.iter().take(3).cloned().collect()).unwrap_or_default();
+        app.emit("brain.tick", json!({"ideas": n_i, "tasks": n_t, "errors": errs}));
         let suffix = if !errs.is_empty() {
             let n = r["errors"].as_array().map(|a| a.len()).unwrap_or(0);
             format!(", {n} skipped")
@@ -1071,18 +821,11 @@ pub fn spawn_integrator(app: Arc<App>) {
                 app.update_task_merged(tid, &info);
                 println!(
                     "[lobby] merged #{tid} {title}{}",
-                    if info.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" ({info})")
-                    }
+                    if info.is_empty() { String::new() } else { format!(" ({info})") }
                 );
             } else {
                 app.reject_task(tid, t["claimant"].as_str(), &info);
-                println!(
-                    "[lobby] rejected #{tid} {title}: {}",
-                    info.chars().take(160).collect::<String>()
-                );
+                println!("[lobby] rejected #{tid} {title}: {}", info.chars().take(160).collect::<String>());
             }
         })
         .expect("spawn integrator");

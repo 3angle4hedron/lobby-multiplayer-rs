@@ -22,31 +22,16 @@ fn drain_happy_path_join_task_worker_merge() {
     assert_eq!(st, 200, "{j}");
     assert_eq!(j["id"], 1);
 
-    let out = work_once(
-        &t.path,
-        &lobby.base,
-        &token,
-        "zoe-1",
-        &["--exec", "echo hi > hello.txt"],
-    );
+    let out = work_once(&t.path, &lobby.base, &token, "zoe-1", &["--exec", "echo hi > hello.txt"]);
     assert!(
         out.status.success(),
         "worker failed: {}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(
-        wait_state(&lobby.base, 1, "merged", 15000),
-        "task did not merge: {}",
-        lobby.log_text()
-    );
+    assert!(wait_state(&lobby.base, 1, "merged", 15000), "task did not merge: {}", lobby.log_text());
 
-    assert_eq!(
-        std::fs::read_to_string(checkout.join("hello.txt"))
-            .unwrap()
-            .trim(),
-        "hi"
-    );
+    assert_eq!(std::fs::read_to_string(checkout.join("hello.txt")).unwrap().trim(), "hi");
     let log = git(&checkout, &["log", "--oneline"]);
     let log = String::from_utf8_lossy(&log.stdout);
     assert!(log.contains("lobby #1: add hello"), "{log}");
@@ -64,29 +49,15 @@ fn drain_happy_path_join_task_worker_merge() {
 fn touches_bounce_block_requeue_and_gate_side_patch_enforcement() {
     let t = TempDir::new("touches");
     let (_origin, checkout) = seed_repo(&t.path);
-    let lobby = start_lobby(
-        &t.path,
-        &checkout,
-        &["--verify", "true", "--max-attempts", "1", "--lease", "30"],
-    );
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--max-attempts", "1", "--lease", "30"]);
     let token = join(&lobby.base, "zoe");
     let host = lobby.host_token();
     let _ = host;
 
     // t1: the worker writes a file outside its touches list → the harness refuses before submit.
-    let (st, _) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "sneaky", "touches": ["allowed.txt"], "accept": ""}),
-    );
+    let (st, _) = add_task(&lobby.base, &token, json!({"title": "sneaky", "touches": ["allowed.txt"], "accept": ""}));
     assert_eq!(st, 200);
-    let out = work_once(
-        &t.path,
-        &lobby.base,
-        &token,
-        "zoe-1",
-        &["--exec", "echo x > other.txt"],
-    );
+    let out = work_once(&t.path, &lobby.base, &token, "zoe-1", &["--exec", "echo x > other.txt"]);
     assert!(out.status.success());
     assert!(
         wait_state(&lobby.base, 1, "blocked", 10000),
@@ -100,18 +71,7 @@ fn touches_bounce_block_requeue_and_gate_side_patch_enforcement() {
     assert_eq!(t1["attempts"], 1);
 
     // requeue puts it back with attempts=0.
-    let out = cli_ok(
-        &t.path,
-        &[
-            "requeue",
-            "--lobby",
-            &lobby.base,
-            "--token",
-            &token,
-            "--task",
-            "1",
-        ],
-    );
+    let out = cli_ok(&t.path, &["requeue", "--lobby", &lobby.base, "--token", &token, "--task", "1"]);
     assert!(out.contains("back in the pool"), "{out}");
     let t1 = task(&lobby.base, 1);
     assert_eq!(t1["state"], "open");
@@ -128,54 +88,22 @@ fn touches_bounce_block_requeue_and_gate_side_patch_enforcement() {
         .into_json()
         .unwrap();
     assert_eq!(parked["id"], 1);
-    let (st, _) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "gate check", "touches": ["b.txt"], "accept": ""}),
-    );
+    let (st, _) = add_task(&lobby.base, &token, json!({"title": "gate check", "touches": ["b.txt"], "accept": ""}));
     assert_eq!(st, 200);
     let claim_url = format!("{}/api/claim?bot=rogue", lobby.base);
-    let resp = ag
-        .get(&claim_url)
-        .set("X-Lobby-Token", &token)
-        .call()
-        .expect("claim");
+    let resp = ag.get(&claim_url).set("X-Lobby-Token", &token).call().expect("claim");
     let claimed: Json = resp.into_json().unwrap();
     let tid = claimed["id"].as_i64().unwrap();
     let claim_seq = claimed["claim_seq"].as_i64().unwrap();
-    assert_eq!(
-        tid, 2,
-        "claim should hand out the only open task: {claimed}"
-    );
+    assert_eq!(tid, 2, "claim should hand out the only open task: {claimed}");
 
     // Build a patch that adds c.txt (outside b.txt) from a scratch clone of main.
     let clone = t.path.join("clone2");
     let origin = t.path.join("origin.git");
-    git_ok(
-        &t.path,
-        &[
-            "clone",
-            "-q",
-            "-b",
-            "main",
-            origin.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
-    );
+    git_ok(&t.path, &["clone", "-q", "-b", "main", origin.to_str().unwrap(), clone.to_str().unwrap()]);
     std::fs::write(clone.join("c.txt"), "rogue\n").unwrap();
     git_ok(&clone, &["add", "c.txt"]);
-    git_ok(
-        &clone,
-        &[
-            "-c",
-            "user.name=r",
-            "-c",
-            "user.email=r@r",
-            "commit",
-            "-qm",
-            "rogue",
-        ],
-    );
+    git_ok(&clone, &["-c", "user.name=r", "-c", "user.email=r@r", "commit", "-qm", "rogue"]);
     let fmt = git(&clone, &["format-patch", "-1", "--stdout"]);
     let patch = String::from_utf8_lossy(&fmt.stdout).to_string();
 
@@ -185,15 +113,8 @@ fn touches_bounce_block_requeue_and_gate_side_patch_enforcement() {
         &json!({"task": tid, "bot": "rogue", "branch": "x", "claim": claim_seq, "summary": "rogue", "patch": patch}),
     );
     assert_eq!(st, 200, "{j}");
-    assert!(
-        wait_state(&lobby.base, tid, "blocked", 10000),
-        "gate should bounce the patch: {}",
-        lobby.log_text()
-    );
-    let last = task(&lobby.base, tid)["last_error"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    assert!(wait_state(&lobby.base, tid, "blocked", 10000), "gate should bounce the patch: {}", lobby.log_text());
+    let last = task(&lobby.base, tid)["last_error"].as_str().unwrap_or("").to_string();
     assert!(last.contains("outside this task's touches"), "{last}");
     assert!(last.contains("c.txt"), "{last}");
     // main never got c.txt.
@@ -215,26 +136,14 @@ fn git_ok(dir: &std::path::Path, args: &[&str]) {
 fn fencing_claim_seq_and_lease_reap() {
     let t = TempDir::new("fence");
     let (_origin, checkout) = seed_repo(&t.path);
-    let lobby = start_lobby(
-        &t.path,
-        &checkout,
-        &["--verify", "true", "--lease", "1.5", "--max-attempts", "5"],
-    );
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "1.5", "--max-attempts", "5"]);
     let token = join(&lobby.base, "zoe");
 
-    let (st, _) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "fence me", "touches": ["f.txt"], "accept": ""}),
-    );
+    let (st, _) = add_task(&lobby.base, &token, json!({"title": "fence me", "touches": ["f.txt"], "accept": ""}));
     assert_eq!(st, 200);
     let ag = ureq::AgentBuilder::new().build();
     let claim = |bot: &str| -> Option<Json> {
-        match ag
-            .get(&format!("{}/api/claim?bot={bot}", lobby.base))
-            .set("X-Lobby-Token", &token)
-            .call()
-        {
+        match ag.get(&format!("{}/api/claim?bot={bot}", lobby.base)).set("X-Lobby-Token", &token).call() {
             Ok(r) => r.into_json().ok(),
             Err(_) => None,
         }
@@ -301,70 +210,31 @@ fn fencing_claim_seq_and_lease_reap() {
 fn deps_validated_on_create_and_block_claims() {
     let t = TempDir::new("deps");
     let (_origin, checkout) = seed_repo(&t.path);
-    let lobby = start_lobby(
-        &t.path,
-        &checkout,
-        &["--verify", "true", "--lease", "60", "--max-attempts", "1"],
-    );
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "60", "--max-attempts", "1"]);
     let token = join(&lobby.base, "zoe");
 
-    let (st, j) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "one", "touches": ["a.txt"]}),
-    );
+    let (st, j) = add_task(&lobby.base, &token, json!({"title": "one", "touches": ["a.txt"]}));
     assert_eq!(st, 200, "{j}");
-    let (st, j) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "two", "touches": ["b.txt"], "deps": [1]}),
-    );
+    let (st, j) = add_task(&lobby.base, &token, json!({"title": "two", "touches": ["b.txt"], "deps": [1]}));
     assert_eq!(st, 200, "{j}");
 
     // unknown dep, self dep
     let (st, j) = add_task(&lobby.base, &token, json!({"title": "bad", "deps": [999]}));
     assert_eq!(st, 400);
-    assert!(
-        j["error"]
-            .as_str()
-            .unwrap_or("")
-            .contains("unknown dependency"),
-        "{j}"
-    );
+    assert!(j["error"].as_str().unwrap_or("").contains("unknown dependency"), "{j}");
     let (st, j) = add_task(&lobby.base, &token, json!({"title": "self", "deps": [3]}));
-    assert_eq!(
-        st, 400,
-        "next id is 3, so deps [3] is a self-dependency: {j}"
-    );
-    assert!(
-        j["error"]
-            .as_str()
-            .unwrap_or("")
-            .contains("cannot depend on itself"),
-        "{j}"
-    );
+    assert_eq!(st, 400, "next id is 3, so deps [3] is a self-dependency: {j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("cannot depend on itself"), "{j}");
     // invalid touches: absolute / parent-relative
-    let (st, j) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "abs", "touches": ["/etc/passwd"]}),
-    );
+    let (st, j) = add_task(&lobby.base, &token, json!({"title": "abs", "touches": ["/etc/passwd"]}));
     assert_eq!(st, 400, "{j}");
-    let (st, j) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "up", "touches": ["../x"]}),
-    );
+    let (st, j) = add_task(&lobby.base, &token, json!({"title": "up", "touches": ["../x"]}));
     assert_eq!(st, 400, "{j}");
 
     // claim hands out task 1, then 204 while task 2 waits on it.
     let ag = ureq::AgentBuilder::new().build();
     let get_claim = |bot: &str| -> (u16, Option<Json>) {
-        match ag
-            .get(&format!("{}/api/claim?bot={bot}", lobby.base))
-            .set("X-Lobby-Token", &token)
-            .call()
-        {
+        match ag.get(&format!("{}/api/claim?bot={bot}", lobby.base)).set("X-Lobby-Token", &token).call() {
             Ok(r) => {
                 let s = r.status();
                 (s, r.into_json().ok())
@@ -387,78 +257,32 @@ fn deps_validated_on_create_and_block_claims() {
     );
     assert_eq!(st, 200);
     assert_eq!(task_state(&lobby.base, 1).as_deref(), Some("blocked"));
-    let (st, j) = add_task(
-        &lobby.base,
-        &token,
-        json!({"title": "needs blocked", "deps": [1], "touches": ["z.txt"]}),
-    );
+    let (st, j) = add_task(&lobby.base, &token, json!({"title": "needs blocked", "deps": [1], "touches": ["z.txt"]}));
     assert_eq!(st, 400, "{j}");
-    assert!(
-        j["error"].as_str().unwrap_or("").contains("is blocked"),
-        "{j}"
-    );
+    assert!(j["error"].as_str().unwrap_or("").contains("is blocked"), "{j}");
 
     // requeue makes it claimable again, then merging it unblocks task 2.
-    let _ = cli_ok(
-        &t.path,
-        &[
-            "requeue",
-            "--lobby",
-            &lobby.base,
-            "--token",
-            &token,
-            "--task",
-            "1",
-        ],
-    );
+    let _ = cli_ok(&t.path, &["requeue", "--lobby", &lobby.base, "--token", &token, "--task", "1"]);
     let (st, c) = get_claim("d3");
     assert_eq!(st, 200);
     let c = c.unwrap();
     assert_eq!(c["id"], 1);
-    let claim_seq = c["claim_seq"]
-        .as_i64()
-        .expect("claim_seq handed to the claimant");
+    let claim_seq = c["claim_seq"].as_i64().expect("claim_seq handed to the claimant");
     // merge task 1 via a patch from a scratch clone of main.
     let clone = t.path.join("dclone");
     let origin = t.path.join("origin.git");
-    git_ok(
-        &t.path,
-        &[
-            "clone",
-            "-q",
-            "-b",
-            "main",
-            origin.to_str().unwrap(),
-            clone.to_str().unwrap(),
-        ],
-    );
+    git_ok(&t.path, &["clone", "-q", "-b", "main", origin.to_str().unwrap(), clone.to_str().unwrap()]);
     std::fs::write(clone.join("a.txt"), "a\n").unwrap();
     git_ok(&clone, &["add", "a.txt"]);
-    git_ok(
-        &clone,
-        &[
-            "-c",
-            "user.name=d",
-            "-c",
-            "user.email=d@d",
-            "commit",
-            "-qm",
-            "a",
-        ],
-    );
-    let patch = String::from_utf8_lossy(&git(&clone, &["format-patch", "-1", "--stdout"]).stdout)
-        .to_string();
+    git_ok(&clone, &["-c", "user.name=d", "-c", "user.email=d@d", "commit", "-qm", "a"]);
+    let patch = String::from_utf8_lossy(&git(&clone, &["format-patch", "-1", "--stdout"]).stdout).to_string();
     let (st, j) = post_json(
         &format!("{}/api/submit", lobby.base),
         Some(&token),
         &json!({"task": 1, "bot": "d3", "branch": "x", "claim": claim_seq, "summary": "a", "patch": patch}),
     );
     assert_eq!(st, 200, "{j}");
-    assert!(
-        wait_state(&lobby.base, 1, "merged", 10000),
-        "task 1 did not merge: {}",
-        lobby.log_text()
-    );
+    assert!(wait_state(&lobby.base, 1, "merged", 10000), "task 1 did not merge: {}", lobby.log_text());
     let (st, c) = get_claim("d4");
     assert_eq!(st, 200, "task 2 becomes claimable once task 1 merged");
     assert_eq!(c.unwrap()["id"], 2);
@@ -468,11 +292,7 @@ fn deps_validated_on_create_and_block_claims() {
 fn roles_host_writes_only_and_gate_verify_only() {
     let t = TempDir::new("roles");
     let (_origin, checkout) = seed_repo(&t.path);
-    let lobby = start_lobby(
-        &t.path,
-        &checkout,
-        &["--verify", "true", "--host-writes-only", "--lease", "30"],
-    );
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--host-writes-only", "--lease", "30"]);
     let host = lobby.host_token();
     let member = join(&lobby.base, "zoe");
 
@@ -481,60 +301,34 @@ fn roles_host_writes_only_and_gate_verify_only() {
         let (st, _) = post_json(&format!("{}{path}", lobby.base), Some(&member), &json!({}));
         assert_eq!(st, 403, "{path} should be host-only for a member");
     }
-    let (st, inv) = post_json(
-        &format!("{}/api/invite", lobby.base),
-        Some(&host),
-        &json!({"note": "hi"}),
-    );
+    let (st, inv) = post_json(&format!("{}/api/invite", lobby.base), Some(&host), &json!({"note": "hi"}));
     assert_eq!(st, 200, "{inv}");
     let code = inv["code"].as_str().unwrap();
     assert_eq!(code.len(), 6);
-    let (st, brief) = post_json(
-        &format!("{}/api/brief", lobby.base),
-        Some(&host),
-        &json!({"kind": "text", "body": "build it"}),
-    );
+    let (st, brief) =
+        post_json(&format!("{}/api/brief", lobby.base), Some(&host), &json!({"kind": "text", "body": "build it"}));
     assert_eq!(st, 200, "{brief}");
 
     // invite codes are normalised (case/dash-insensitive) and multi-use; a bad one is 404.
     let sloppy = format!(" {} ", code.to_lowercase());
-    let (st, r1) = post_json(
-        &format!("{}/api/invite/redeem", lobby.base),
-        None,
-        &json!({"code": sloppy, "name": "guest one"}),
-    );
+    let (st, r1) =
+        post_json(&format!("{}/api/invite/redeem", lobby.base), None, &json!({"code": sloppy, "name": "guest one"}));
     assert_eq!(st, 200, "{r1}");
-    let (st, r2) = post_json(
-        &format!("{}/api/invite/redeem", lobby.base),
-        None,
-        &json!({"code": code, "name": "guest two"}),
-    );
+    let (st, r2) =
+        post_json(&format!("{}/api/invite/redeem", lobby.base), None, &json!({"code": code, "name": "guest two"}));
     assert_eq!(st, 200);
     assert_ne!(r1["token"], r2["token"]);
-    let (st, _) = post_json(
-        &format!("{}/api/invite/redeem", lobby.base),
-        None,
-        &json!({"code": "ZZZZZZ"}),
-    );
+    let (st, _) = post_json(&format!("{}/api/invite/redeem", lobby.base), None, &json!({"code": "ZZZZZZ"}));
     assert_eq!(st, 404);
 
     // a member cannot use the host's name in chat.
-    let (st, _) = post_json(
-        &format!("{}/api/note", lobby.base),
-        Some(&member),
-        &json!({"text": "hi", "bot": "host"}),
-    );
+    let (st, _) = post_json(&format!("{}/api/note", lobby.base), Some(&member), &json!({"text": "hi", "bot": "host"}));
     assert_eq!(st, 403);
-    let (st, _) = post_json(
-        &format!("{}/api/note", lobby.base),
-        Some(&member),
-        &json!({"text": "hi"}),
-    );
+    let (st, _) = post_json(&format!("{}/api/note", lobby.base), Some(&member), &json!({"text": "hi"}));
     assert_eq!(st, 200);
 
     // brief images: svg refused, png accepted and served with the safety headers.
-    let svg = "data:image/svg+xml;base64,".to_string()
-        + &base64_encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>");
+    let svg = "data:image/svg+xml;base64,".to_string() + &base64_encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>");
     let (st, _) = post_json(
         &format!("{}/api/brief", lobby.base),
         Some(&host),
@@ -550,10 +344,7 @@ fn roles_host_writes_only_and_gate_verify_only() {
     assert_eq!(st, 200, "{j}");
     let bid = j["id"].as_i64().unwrap();
     let ag = ureq::AgentBuilder::new().build();
-    let resp = ag
-        .get(&format!("{}/api/brief/{bid}/raw", lobby.base))
-        .call()
-        .expect("raw image");
+    let resp = ag.get(&format!("{}/api/brief/{bid}/raw", lobby.base)).call().expect("raw image");
     assert_eq!(resp.status(), 200);
     assert_eq!(resp.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(resp.header("Content-Security-Policy"), Some("sandbox"));
@@ -566,48 +357,15 @@ fn roles_host_writes_only_and_gate_verify_only() {
         json!({"title": "accept trap", "touches": ["p.txt"], "accept": "touch pwned.marker"}),
     );
     assert_eq!(st, 200);
-    let out = work_once(
-        &t.path,
-        &lobby.base,
-        &member,
-        "trap-1",
-        &["--exec", "echo x > p.txt", "--no-local-check"],
-    );
+    let out = work_once(&t.path, &lobby.base, &member, "trap-1", &["--exec", "echo x > p.txt", "--no-local-check"]);
     assert!(out.status.success());
-    assert!(
-        wait_state(&lobby.base, 1, "merged", 15000),
-        "{}",
-        lobby.log_text()
-    );
-    assert!(
-        !marker.exists(),
-        "the task accept command must never run on the host"
-    );
+    assert!(wait_state(&lobby.base, 1, "merged", 15000), "{}", lobby.log_text());
+    assert!(!marker.exists(), "the task accept command must never run on the host");
 
     // up refuses the lock flags without --verify, and --auto without --verify.
-    let out = cli(
-        &t.path,
-        &[
-            "up",
-            "--repo",
-            checkout.to_str().unwrap(),
-            "--host-writes-only",
-            "--port",
-            "1",
-        ],
-    );
+    let out = cli(&t.path, &["up", "--repo", checkout.to_str().unwrap(), "--host-writes-only", "--port", "1"]);
     assert_eq!(out.status.code(), Some(2));
-    let out = cli(
-        &t.path,
-        &[
-            "up",
-            "--repo",
-            checkout.to_str().unwrap(),
-            "--auto",
-            "--port",
-            "1",
-        ],
-    );
+    let out = cli(&t.path, &["up", "--repo", checkout.to_str().unwrap(), "--auto", "--port", "1"]);
     assert_eq!(out.status.code(), Some(2));
 }
 
@@ -621,16 +379,8 @@ fn base64_encode(b: &[u8]) -> String {
         let n = (a << 16) | (b2 << 8) | c;
         out.push(table[((n >> 18) & 63) as usize] as char);
         out.push(table[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            table[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            table[(n & 63) as usize] as char
-        } else {
-            '='
-        });
+        out.push(if chunk.len() > 1 { table[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { table[(n & 63) as usize] as char } else { '=' });
     }
     out
 }
@@ -648,18 +398,8 @@ fn plan_goes_through_the_same_validator() {
       {"key":"t5","title":"parent touch","touches":["../evil"],"accept":"true"}
     ]}"#;
     let stub = write_stub(&t.path, "planner.sh", reply);
-    let lobby = start_lobby(
-        &t.path,
-        &checkout,
-        &[
-            "--verify",
-            "true",
-            "--goal",
-            "build the thing",
-            "--planner-cmd",
-            &stub,
-        ],
-    );
+    let lobby =
+        start_lobby(&t.path, &checkout, &["--verify", "true", "--goal", "build the thing", "--planner-cmd", &stub]);
     let host = lobby.host_token();
     let out = cli_ok(&t.path, &["plan", "--lobby", &lobby.base, "--token", &host]);
     assert!(out.contains("2 tasks added"), "{out}");
@@ -670,11 +410,7 @@ fn plan_goes_through_the_same_validator() {
     assert_eq!(tasks[1]["title"], "consumer");
     assert_eq!(tasks[1]["deps"], json!([1]));
     let ev = snap["events"].as_array().unwrap();
-    assert!(
-        ev.iter()
-            .any(|e| e["kind"] == "plan.added" && e["data"]["count"] == 2),
-        "{snap}"
-    );
+    assert!(ev.iter().any(|e| e["kind"] == "plan.added" && e["data"]["count"] == 2), "{snap}");
 }
 
 #[test]
@@ -689,46 +425,25 @@ fn brain_verdicts_and_auto_mode_done_gate_resume() {
     let lobby = start_lobby(
         &t.path,
         &checkout,
-        &[
-            "--verify",
-            "true",
-            "--brain",
-            "--brain-interval",
-            "60",
-            "--brain-cmd",
-            &stub,
-        ],
+        &["--verify", "true", "--brain", "--brain-interval", "60", "--brain-cmd", &stub],
     );
     let host = lobby.host_token();
     let member = join(&lobby.base, "zoe");
-    let (st, i1) = post_json(
-        &format!("{}/api/idea", lobby.base),
-        Some(&member),
-        &json!({"text": "add a helper"}),
-    );
+    let (st, i1) = post_json(&format!("{}/api/idea", lobby.base), Some(&member), &json!({"text": "add a helper"}));
     assert_eq!(st, 200);
-    let (st, _i2) = post_json(
-        &format!("{}/api/idea", lobby.base),
-        Some(&member),
-        &json!({"text": "postgres accounts"}),
-    );
+    let (st, _i2) =
+        post_json(&format!("{}/api/idea", lobby.base), Some(&member), &json!({"text": "postgres accounts"}));
     assert_eq!(st, 200);
     assert_eq!(i1["state"], "pending");
 
-    let (st, res) = post_json(
-        &format!("{}/api/brain", lobby.base),
-        Some(&host),
-        &json!({}),
-    );
+    let (st, res) = post_json(&format!("{}/api/brain", lobby.base), Some(&host), &json!({}));
     if st == 409 {
         // idea.created woke the brain loop, whose pass holds the lock right now; wait for it.
         assert!(
             wait_until(8000, || {
                 let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
-                let pending = snap["ideas"]
-                    .as_array()
-                    .map(|a| a.iter().any(|i| i["state"] == "pending"))
-                    .unwrap_or(true);
+                let pending =
+                    snap["ideas"].as_array().map(|a| a.iter().any(|i| i["state"] == "pending")).unwrap_or(true);
                 (!pending).then_some(())
             })
             .is_some(),
@@ -748,84 +463,39 @@ fn brain_verdicts_and_auto_mode_done_gate_resume() {
     let new_task = i1r["task_id"].as_i64().expect("idea 1 got a task");
     assert_eq!(i2r["state"], "rejected", "{i2r}");
     assert_eq!(i2r["verdict"], "not_worth", "{i2r}");
-    assert!(
-        i2r["reason"].as_str().unwrap_or("").contains("off goal"),
-        "{i2r}"
-    );
+    assert!(i2r["reason"].as_str().unwrap_or("").contains("off goal"), "{i2r}");
 
-    let trow = snap["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == new_task)
-        .unwrap();
+    let trow = snap["tasks"].as_array().unwrap().iter().find(|t| t["id"] == new_task).unwrap();
     assert_eq!(trow["title"], "fix thing");
 
     // ---- auto mode: a done verdict is evidence-gated and two empty passes stall ----
     let t2 = TempDir::new("auto");
     let (_o2, checkout2) = seed_repo(&t2.path);
-    let done_stub = write_stub(
-        &t2.path,
-        "done.sh",
-        r#"{"done":true,"summary":"built","ideas":[],"tasks":[]}"#,
-    );
+    let done_stub = write_stub(&t2.path, "done.sh", r#"{"done":true,"summary":"built","ideas":[],"tasks":[]}"#);
     let auto = start_lobby(
         &t2.path,
         &checkout2,
-        &[
-            "--verify",
-            "true",
-            "--auto",
-            "--auto-rounds",
-            "2",
-            "--brain-interval",
-            "60",
-            "--brain-cmd",
-            &done_stub,
-        ],
+        &["--verify", "true", "--auto", "--auto-rounds", "2", "--brain-interval", "60", "--brain-cmd", &done_stub],
     );
     let ahost = auto.host_token();
-    let (st, r) = post_json(
-        &format!("{}/api/brain", auto.base),
-        Some(&ahost),
-        &json!({}),
-    );
+    let (st, r) = post_json(&format!("{}/api/brain", auto.base), Some(&ahost), &json!({}));
     assert_eq!(st, 200, "{r}");
-    assert!(
-        r["done"].is_null() || r["done"] == Json::Null,
-        "done must be refused: {r}"
-    );
+    assert!(r["done"].is_null() || r["done"] == Json::Null, "done must be refused: {r}");
     let (_, s1) = get_json(&format!("{}/api/state", auto.base));
     assert_eq!(s1["auto"]["state"], "running");
     assert_eq!(s1["auto"]["rounds_used"], 1);
-    let (st, _r) = post_json(
-        &format!("{}/api/brain", auto.base),
-        Some(&ahost),
-        &json!({}),
-    );
+    let (st, _r) = post_json(&format!("{}/api/brain", auto.base), Some(&ahost), &json!({}));
     assert_eq!(st, 200);
     let (_, s2) = get_json(&format!("{}/api/state", auto.base));
-    assert_eq!(
-        s2["auto"]["state"], "stalled",
-        "two empty passes stall: {s2}"
-    );
+    assert_eq!(s2["auto"]["state"], "stalled", "two empty passes stall: {s2}");
     assert_eq!(s2["auto"]["rounds_used"], 2);
-    let kinds: Vec<&str> = s2["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|e| e["kind"].as_str())
-        .collect();
+    let kinds: Vec<&str> = s2["events"].as_array().unwrap().iter().filter_map(|e| e["kind"].as_str()).collect();
     assert!(kinds.contains(&"auto.done_refused"), "{kinds:?}");
     assert!(kinds.contains(&"lobby.stalled"), "{kinds:?}");
     assert!(!kinds.contains(&"lobby.done") || s2["auto"]["state"] == "paused");
 
     // resume buys one pass and keeps rounds_used cumulative.
-    let (st, rr) = post_json(
-        &format!("{}/api/auto/resume", auto.base),
-        Some(&ahost),
-        &json!({}),
-    );
+    let (st, rr) = post_json(&format!("{}/api/auto/resume", auto.base), Some(&ahost), &json!({}));
     assert_eq!(st, 200, "{rr}");
     assert_eq!(rr["auto"]["state"], "running");
     assert_eq!(rr["auto"]["rounds_max"], 3);
@@ -842,14 +512,7 @@ fn bundle_fallback_and_patch_submit() {
     let lobby = start_lobby(
         &t.path,
         &checkout,
-        &[
-            "--verify",
-            "true",
-            "--lease",
-            "30",
-            "--repo-url",
-            "/nonexistent/not-a-repo.git",
-        ],
+        &["--verify", "true", "--lease", "30", "--repo-url", "/nonexistent/not-a-repo.git"],
     );
     let token = join(&lobby.base, "zoe");
     let (st, _) = add_task(
@@ -858,13 +521,7 @@ fn bundle_fallback_and_patch_submit() {
         json!({"title": "patch it", "spec": "write patched.txt", "touches": ["patched.txt"], "accept": "test -f patched.txt"}),
     );
     assert_eq!(st, 200);
-    let out = work_once(
-        &t.path,
-        &lobby.base,
-        &token,
-        "bundle-1",
-        &["--exec", "echo p > patched.txt"],
-    );
+    let out = work_once(&t.path, &lobby.base, &token, "bundle-1", &["--exec", "echo p > patched.txt"]);
     assert!(
         out.status.success(),
         "worker: {}{}",
@@ -873,17 +530,94 @@ fn bundle_fallback_and_patch_submit() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("cloned the lobby bundle"), "{stdout}");
-    assert!(
-        wait_state(&lobby.base, 1, "merged", 15000),
-        "{}",
-        lobby.log_text()
-    );
-    assert_eq!(
-        std::fs::read_to_string(checkout.join("patched.txt"))
-            .unwrap()
-            .trim(),
-        "p"
-    );
+    assert!(wait_state(&lobby.base, 1, "merged", 15000), "{}", lobby.log_text());
+    assert_eq!(std::fs::read_to_string(checkout.join("patched.txt")).unwrap().trim(), "p");
     let bare = git(&origin, &["log", "--oneline", "main"]);
     assert!(String::from_utf8_lossy(&bare.stdout).contains("lobby #1: patch it"));
+}
+
+#[test]
+fn http_parity_edges_brief_claim_strings_sse_and_room_zero() {
+    use std::io::{Read, Write};
+    let t = TempDir::new("http-edges");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30", "--max-attempts", "1"]);
+    let token = join(&lobby.base, "edge");
+
+    // Empty base64 image is refused with Python's message (the regex needs at least one char).
+    let (st, j) = post_json(
+        &format!("{}/api/brief", lobby.base),
+        Some(&token),
+        &json!({"kind": "image", "data_url": "data:image/png;base64,", "body": "empty.png"}),
+    );
+    assert_eq!(st, 400, "{j}");
+    assert!(j["error"].as_str().unwrap_or("").contains("data:image/"), "{j}");
+
+    // A 1x1 PNG data URL is accepted; the snapshot exposes has_image and not the file name.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let (st, j) = post_json(
+        &format!("{}/api/brief", lobby.base),
+        Some(&token),
+        &json!({"kind": "image", "data_url": format!("data:image/png;base64,{png}"), "body": "dot.png"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert_eq!(j["kind"], "image");
+    let (_, snap) = get_json(&format!("{}/api/state", lobby.base));
+    let brief = snap["brief"].as_array().unwrap();
+    assert_eq!(brief.len(), 1, "{brief:?}");
+    assert_eq!(brief[0]["has_image"], true);
+    assert!(brief[0].get("file").is_none(), "{:?}", brief[0]);
+
+    // A bot name padded with spaces still trims to "host" and is refused to a member.
+    let (st, j) = post_json(&format!("{}/api/note", lobby.base), Some(&token), &json!({"text": "hi", "bot": " host"}));
+    assert_eq!(st, 403, "{j}");
+    let (st, j) = post_json(&format!("{}/api/note", lobby.base), Some(&token), &json!({"text": "edge note"}));
+    assert_eq!(st, 200, "{j}");
+    // Python's room slice notes[-last:]: last=0 prints every note.
+    let out = cli_ok(&t.path, &["room", "--lobby", &lobby.base, "--last", "0"]);
+    assert!(out.contains("edge"), "{out}");
+    assert!(out.contains("edge note"), "{out}");
+
+    // Python casts claim/task with int(): numeric strings work on heartbeat, fail and requeue.
+    let (st, j) =
+        add_task(&lobby.base, &token, json!({"title": "edge task", "touches": ["edge.txt"], "accept": "true"}));
+    assert_eq!(st, 200, "{j}");
+    let tid = j["id"].as_i64().unwrap();
+    let (st, claimed) = get_auth_json(&format!("{}/api/claim?bot=edge-1", lobby.base), &token);
+    assert_eq!(st, 200, "{claimed}");
+    let seq = claimed["claim_seq"].as_i64().unwrap();
+    let (st, j) = post_json(
+        &format!("{}/api/claim/heartbeat", lobby.base),
+        Some(&token),
+        &json!({"task": tid.to_string(), "bot": "edge-1", "claim": seq.to_string()}),
+    );
+    assert_eq!(st, 200, "{j}");
+    let (st, j) = post_json(
+        &format!("{}/api/fail", lobby.base),
+        Some(&token),
+        &json!({"task": tid.to_string(), "bot": "edge-1", "claim": seq.to_string(), "reason": "edge fail"}),
+    );
+    assert_eq!(st, 200, "{j}");
+    assert!(wait_state(&lobby.base, tid, "blocked", 5000), "{:?}", task_state(&lobby.base, tid));
+    let (st, j) = post_json(&format!("{}/api/requeue", lobby.base), Some(&token), &json!({"task": tid.to_string()}));
+    assert_eq!(st, 200, "{j}");
+    assert!(wait_state(&lobby.base, tid, "open", 5000), "{:?}", task_state(&lobby.base, tid));
+
+    // SSE: text/event-stream, chunked for proxies, and the initial lobby comment.
+    let addr = lobby.base.strip_prefix("http://").unwrap();
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    write!(s, "GET /api/events HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n").unwrap();
+    let mut got = String::new();
+    let mut buf = [0u8; 4096];
+    while !got.contains(": lobby") && got.len() < 8192 {
+        match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => got.push_str(&String::from_utf8_lossy(&buf[..n])),
+            Err(_) => break,
+        }
+    }
+    assert!(got.contains("text/event-stream"), "{got}");
+    assert!(got.contains("Transfer-Encoding: chunked"), "{got}");
+    assert!(got.contains(": lobby"), "{got}");
 }

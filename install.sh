@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install lobby-multiplayer-rs: the `lobby` binary (Rust -> ~/.local/bin) and its agent skill
-# (-> ~/.agents/skills/lobby-multiplayer-rs). Safe to run again; PREFIX overrides ~/.local.
+# (-> ~/.agents/skills/productivity/lobby-multiplayer-rs). Safe to run again; PREFIX overrides
+# ~/.local; SKILLS_DIR overrides the skill directory.
 #
 # With Rust (cargo) it builds from this checkout. Without cargo, or when the build fails, it
 # downloads the prebuilt Linux x86_64 binary of this version from the GitHub release and checks
@@ -8,6 +9,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
+skills_dir=${SKILLS_DIR:-$HOME/.agents/skills/productivity/lobby-multiplayer-rs}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$here/Cargo.toml" | head -n 1)
 
 prebuilt() {
@@ -44,10 +46,10 @@ else
   prebuilt
 fi
 
-mkdir -p "$prefix/bin" "$HOME/.agents/skills"
+mkdir -p "$prefix/bin" "$(dirname "$skills_dir")"
 cp "$bin" "$prefix/bin/lobby"
 chmod 755 "$prefix/bin/lobby"
-rm -rf "$HOME/.agents/skills/lobby-multiplayer-rs"
-cp -R "$here/skills/lobby-multiplayer-rs" "$HOME/.agents/skills/lobby-multiplayer-rs"
+rm -rf "$skills_dir"
+cp -R "$here/skills/productivity/lobby-multiplayer-rs" "$skills_dir"
 echo "installed: $prefix/bin/lobby ($version)"
-echo "installed: $HOME/.agents/skills/lobby-multiplayer-rs"
+echo "installed: $skills_dir"

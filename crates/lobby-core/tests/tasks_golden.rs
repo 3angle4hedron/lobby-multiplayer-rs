@@ -28,12 +28,7 @@ fn norm_touch_matches_python() {
 fn touch_base_matches_python() {
     let v = vectors();
     for c in v["touch_base"].as_array().unwrap() {
-        assert_eq!(
-            touch_base(&s(&c["in"])),
-            s(&c["out"]),
-            "touch_base({:?})",
-            s(&c["in"])
-        );
+        assert_eq!(touch_base(&s(&c["in"])), s(&c["out"]), "touch_base({:?})", s(&c["in"]));
     }
 }
 
@@ -48,13 +43,7 @@ fn touches_overlap_matches_python() {
         if got {
             trues += 1;
         }
-        assert_eq!(
-            got,
-            c["out"].as_bool().unwrap(),
-            "touches_overlap({:?}, {:?})",
-            s(&c["a"]),
-            s(&c["b"])
-        );
+        assert_eq!(got, c["out"].as_bool().unwrap(), "touches_overlap({:?}, {:?})", s(&c["a"]), s(&c["b"]));
     }
     assert!(trues > 100 && trues < cases.len());
 }
@@ -63,12 +52,7 @@ fn touches_overlap_matches_python() {
 fn is_junk_matches_python() {
     let v = vectors();
     for c in v["is_junk"].as_array().unwrap() {
-        assert_eq!(
-            is_junk(&s(&c["in"])),
-            c["out"].as_bool().unwrap(),
-            "is_junk({:?})",
-            s(&c["in"])
-        );
+        assert_eq!(is_junk(&s(&c["in"])), c["out"].as_bool().unwrap(), "is_junk({:?})", s(&c["in"]));
     }
 }
 
@@ -90,12 +74,6 @@ fn task_conflicts_matches_python() {
     for c in v["task_conflicts"].as_array().unwrap() {
         let a: Vec<String> = c["a"].as_array().unwrap().iter().map(s).collect();
         let b: Vec<String> = c["b"].as_array().unwrap().iter().map(s).collect();
-        assert_eq!(
-            task_conflicts(&a, &b),
-            c["out"].as_bool().unwrap(),
-            "task_conflicts({:?}, {:?})",
-            a,
-            b
-        );
+        assert_eq!(task_conflicts(&a, &b), c["out"].as_bool().unwrap(), "task_conflicts({:?}, {:?})", a, b);
     }
 }

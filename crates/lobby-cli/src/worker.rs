@@ -84,21 +84,14 @@ fn git(args: &[&str], cwd: &Path, timeout: u64) -> Out {
     let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     match run_program("git", &owned, cwd, None, &[], timeout, true) {
         Ok(o) => o,
-        Err(e) => Out {
-            code: 127,
-            stdout: String::new(),
-            stderr: e.to_string(),
-            timed_out: false,
-        },
+        Err(e) => Out { code: 127, stdout: String::new(), stderr: e.to_string(), timed_out: false },
     }
 }
 
 fn lobby_home() -> PathBuf {
     std::env::var("LOBBY_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lobby")
-        })
+        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lobby"))
 }
 
 /// Fetch `/repo.bundle` into `root/repo.bundle`.
@@ -120,14 +113,7 @@ fn get_bundle(base: &str, root: &Path) -> Option<PathBuf> {
 }
 
 fn hb(base: &str, token: &str, bot: &str, status: &str) {
-    let _ = client::req(
-        base,
-        "POST",
-        "/api/heartbeat",
-        Some(token),
-        Some(&json!({"bot": bot, "status": status})),
-        10,
-    );
+    let _ = client::req(base, "POST", "/api/heartbeat", Some(token), Some(&json!({"bot": bot, "status": status})), 10);
 }
 
 fn say(base: &str, token: &str, bot: &str, text: &str) {
@@ -150,9 +136,7 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
         "POST",
         "/api/bot",
         Some(&token),
-        Some(
-            &json!({"id": bot, "name": if a.name.is_empty() { bot.clone() } else { a.name.clone() }}),
-        ),
+        Some(&json!({"id": bot, "name": if a.name.is_empty() { bot.clone() } else { a.name.clone() }})),
         30,
     );
     if st_r.0 != 200 {
@@ -162,11 +146,8 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
     let lob = st_r.1.unwrap_or_else(|| json!({}))["lobby"].clone();
     let verify = lob["verify"].as_str().unwrap_or("").to_string();
     let lease = lob["lease_secs"].as_f64().unwrap_or(600.0);
-    let repo_url = if !a.repo_url.is_empty() {
-        a.repo_url.clone()
-    } else {
-        lob["repo_url"].as_str().unwrap_or("").to_string()
-    };
+    let repo_url =
+        if !a.repo_url.is_empty() { a.repo_url.clone() } else { lob["repo_url"].as_str().unwrap_or("").to_string() };
 
     let root = if !a.dir.is_empty() {
         PathBuf::from(shellexpand(&a.dir))
@@ -195,20 +176,13 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
             eprintln!("worker: the lobby published no repo_url and --repo-url was not given");
             return 2;
         }
-        let clone = git(
-            &["clone", &repo_url, &repo_dir.to_string_lossy()],
-            &root,
-            300,
-        );
+        let clone = git(&["clone", &repo_url, &repo_dir.to_string_lossy()], &root, 300);
         if clone.timed_out {
             eprintln!("clone timed out after 300s: {repo_url}");
             return 2;
         }
         if clone.code != 0 {
-            eprintln!(
-                "clone failed: {}",
-                lobby_core::tail_chars(&clone.stderr, 400)
-            );
+            eprintln!("clone failed: {}", lobby_core::tail_chars(&clone.stderr, 400));
             let Some(b) = get_bundle(&base, &root) else {
                 eprintln!(
                     "worker: this machine needs git access (read + push) to {repo_url}, and the lobby has no bundle to fall back on — run `git ls-remote` there and fix the key/token first"
@@ -216,17 +190,7 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
                 return 2;
             };
             let _ = std::fs::remove_dir_all(&repo_dir); // a partial clone must not block the retry
-            let cb = git(
-                &[
-                    "clone",
-                    "-b",
-                    "main",
-                    &b.to_string_lossy(),
-                    &repo_dir.to_string_lossy(),
-                ],
-                &root,
-                300,
-            );
+            let cb = git(&["clone", "-b", "main", &b.to_string_lossy(), &repo_dir.to_string_lossy()], &root, 300);
             if cb.code != 0 {
                 eprintln!("clone from lobby bundle failed: {}", cb.stderr);
                 return 2;
@@ -238,55 +202,25 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
         }
     }
     if !bundle_mode {
-        let ls = git(
-            &[
-                "-C",
-                &repo_dir.to_string_lossy(),
-                "ls-remote",
-                "origin",
-                "main",
-            ],
-            &root,
-            60,
-        );
+        let ls = git(&["-C", &repo_dir.to_string_lossy(), "ls-remote", "origin", "main"], &root, 60);
         if ls.code != 0 || ls.timed_out {
             bundle_mode = true;
             println!(
                 "[{bot}] origin {} — switching to lobby bundle + patch submit",
-                if ls.timed_out {
-                    "timed out"
-                } else {
-                    "unreachable from here"
-                }
+                if ls.timed_out { "timed out" } else { "unreachable from here" }
             );
         }
     }
     if bundle_mode {
         if let Some(b) = get_bundle(&base, &root) {
             let _ = git(
-                &[
-                    "-C",
-                    &repo_dir.to_string_lossy(),
-                    "fetch",
-                    &b.to_string_lossy(),
-                    "+main:refs/remotes/origin/main",
-                ],
+                &["-C", &repo_dir.to_string_lossy(), "fetch", &b.to_string_lossy(), "+main:refs/remotes/origin/main"],
                 &root,
                 180,
             );
         }
     } else {
-        let f = git(
-            &[
-                "-C",
-                &repo_dir.to_string_lossy(),
-                "fetch",
-                "origin",
-                "--prune",
-            ],
-            &root,
-            180,
-        );
+        let f = git(&["-C", &repo_dir.to_string_lossy(), "fetch", "origin", "--prune"], &root, 180);
         if f.timed_out {
             println!("[{bot}] fetch timed out; retrying on the next loop");
         }
@@ -309,14 +243,7 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
     loop {
         hb(&base, &token, &bot, "idle");
         let qbot = urlencode(&bot);
-        let (st, task) = client::req(
-            &base,
-            "GET",
-            &format!("/api/claim?bot={qbot}"),
-            Some(&token),
-            None,
-            30,
-        );
+        let (st, task) = client::req(&base, "GET", &format!("/api/claim?bot={qbot}"), Some(&token), None, 30);
         if st == 204 || task.is_none() {
             if a.once || (a.max_tasks > 0 && done >= a.max_tasks) {
                 break;
@@ -329,9 +256,7 @@ pub fn cmd_work(a: &WorkArgs) -> i32 {
             fails += 1;
             println!("[{bot}] claim error {st}: {}", task.unwrap_or(Json::Null));
             if fails >= a.lost_after {
-                eprintln!(
-                    "[{bot}] the lobby at {base} is unreachable ({fails} failed claims in a row) — exiting"
-                );
+                eprintln!("[{bot}] the lobby at {base} is unreachable ({fails} failed claims in a row) — exiting");
                 return 3;
             }
             let back = (a.poll * 2f64.powi(fails.min(4) as i32)).min(30.0);
@@ -361,11 +286,7 @@ impl MkDirAll for PathBuf {
 
 fn shellexpand(p: &str) -> String {
     if let Some(rest) = p.strip_prefix("~/") {
-        format!(
-            "{}/{}",
-            std::env::var("HOME").unwrap_or_else(|_| ".".into()),
-            rest
-        )
+        format!("{}/{}", std::env::var("HOME").unwrap_or_else(|_| ".".into()), rest)
     } else {
         p.to_string()
     }
@@ -408,13 +329,7 @@ impl Worker {
         let fetch = if self.bundle_mode {
             match get_bundle(&self.base, &self.root) {
                 Some(b) => git(
-                    &[
-                        "-C",
-                        &repo_s,
-                        "fetch",
-                        &b.to_string_lossy(),
-                        "+main:refs/remotes/origin/main",
-                    ],
+                    &["-C", &repo_s, "fetch", &b.to_string_lossy(), "+main:refs/remotes/origin/main"],
                     &self.root,
                     180,
                 ),
@@ -425,6 +340,7 @@ impl Worker {
                         &claim,
                         "could not fetch the lobby bundle /repo.bundle — is the lobby still up?",
                         &wt,
+                        None,
                     );
                     return false;
                 }
@@ -439,24 +355,12 @@ impl Worker {
                 &claim,
                 "fetch of main timed out after 180s — the network dropped or the repo is unreachable",
                 &wt,
+                None,
             );
             return false;
         }
         let _ = git(&["-C", &repo_s, "worktree", "prune"], &self.root, 60);
-        let add = git(
-            &[
-                "-C",
-                &repo_s,
-                "worktree",
-                "add",
-                "-b",
-                &branch,
-                &wt_s,
-                "origin/main",
-            ],
-            &self.root,
-            180,
-        );
+        let add = git(&["-C", &repo_s, "worktree", "add", "-b", &branch, &wt_s, "origin/main"], &self.root, 180);
         if add.code != 0 {
             let msg = format!("worktree add failed: {}", lobby_gate_tail(&add.stderr, 800));
             self.post_fail(a, tid, &claim, &msg);
@@ -473,19 +377,14 @@ impl Worker {
             .map(|s| s.trim().to_string())
             .unwrap_or_else(|| self.verify.trim().to_string());
         let previous = match task["last_error"].as_str() {
-            Some(e) if !e.is_empty() => format!(
-                "\nA previous attempt at this task failed:\n{}\n",
-                e.chars().take(1200).collect::<String>()
-            ),
+            Some(e) if !e.is_empty() => {
+                format!("\nA previous attempt at this task failed:\n{}\n", e.chars().take(1200).collect::<String>())
+            }
             _ => String::new(),
         };
         let self_exe = self.root.join("lobby");
         let self_py = sh_quote(&self_exe.to_string_lossy());
-        let room_cmd = format!(
-            "{} room --lobby {} --last 20",
-            self_py,
-            sh_quote(&self.base)
-        );
+        let room_cmd = format!("{} room --lobby {} --last 20", self_py, sh_quote(&self.base));
         let say_cmd = format!(
             "{} say --lobby {} --token={} --bot={} --text \"...\"",
             self_py,
@@ -500,24 +399,15 @@ impl Worker {
             .replace("@@TITLE@@", &title)
             .replace("@@SPEC@@", task["spec"].as_str().unwrap_or(""))
             .replace("@@TOUCHES@@", &touches_list.join(", "))
-            .replace(
-                "@@ACCEPT@@",
-                if accept.is_empty() { "(none)" } else { &accept },
-            )
+            .replace("@@ACCEPT@@", if accept.is_empty() { "(none)" } else { &accept })
             .replace("@@PREVIOUS@@", &previous)
             .replace("@@ROOM@@", &room_cmd)
             .replace("@@SAY@@", &say_cmd);
         let envs = vec![
             ("LOBBY_TASK_ID".to_string(), tid.to_string()),
             ("LOBBY_TASK_TITLE".to_string(), title.clone()),
-            (
-                "LOBBY_TASK_SPEC".to_string(),
-                task["spec"].as_str().unwrap_or("").to_string(),
-            ),
-            (
-                "LOBBY_TASK_TOUCHES".to_string(),
-                serde_json::to_string(&touches_list).unwrap_or_default(),
-            ),
+            ("LOBBY_TASK_SPEC".to_string(), task["spec"].as_str().unwrap_or("").to_string()),
+            ("LOBBY_TASK_TOUCHES".to_string(), serde_json::to_string(&touches_list).unwrap_or_default()),
             ("LOBBY_TASK_ACCEPT".to_string(), accept.clone()),
             ("LOBBY_WORKDIR".to_string(), wt_s.clone()),
             ("LOBBY_ATTEMPT".to_string(), attempt.to_string()),
@@ -530,57 +420,37 @@ impl Worker {
         let exec = if !a.exec_cmd.is_empty() {
             run_shell(&a.exec_cmd, &wt, None, &envs, a.timeout)
         } else {
-            let mut args = vec![
-                "chat".to_string(),
-                "-q".to_string(),
-                prompt.clone(),
-                "-Q".to_string(),
-            ];
+            let mut args = vec!["chat".to_string(), "-q".to_string(), prompt.clone(), "-Q".to_string()];
             args.extend(hermes_extra_args(&a.hermes_args));
             run_program(&a.hermes_bin, &args, &wt, None, &envs, a.timeout, false)
         };
         let proc_out = match exec {
             Ok(p) => p,
             Err(e) => {
-                stop.store(true, Ordering::SeqCst);
-                self.fail(a, tid, &claim, &format!("executor not found: {e}"), &wt);
+                self.fail(a, tid, &claim, &format!("executor not found: {e}"), &wt, Some(&stop));
                 return false;
             }
         };
         if proc_out.timed_out {
-            self.fail(
-                a,
-                tid,
-                &claim,
-                &format!("worker timed out after {}s", a.timeout),
-                &wt,
-            );
+            self.fail(a, tid, &claim, &format!("worker timed out after {}s", a.timeout), &wt, Some(&stop));
             return false;
         }
-        let out = format!("{}\n{}", proc_out.stdout, proc_out.stderr)
-            .trim()
-            .to_string();
+        let out = format!("{}\n{}", proc_out.stdout, proc_out.stderr).trim().to_string();
         if proc_out.code != 0 {
             self.fail(
                 a,
                 tid,
                 &claim,
-                &format!(
-                    "executor exited {}: {}",
-                    proc_out.code,
-                    tail_chars(&out, 1000)
-                ),
+                &format!("executor exited {}: {}", proc_out.code, tail_chars(&out, 1000)),
                 &wt,
+                Some(&stop),
             );
             return false;
         }
 
-        let porcelain = git(&["-C", &wt_s, "status", "--porcelain"], &self.root, 60)
-            .stdout
-            .trim()
-            .to_string();
+        let porcelain = git(&["-C", &wt_s, "status", "--porcelain"], &self.root, 60).stdout.trim().to_string();
         if porcelain.is_empty() {
-            self.fail(a, tid, &claim, "the bot changed no files", &wt);
+            self.fail(a, tid, &claim, "the bot changed no files", &wt, Some(&stop));
             return false;
         }
 
@@ -598,17 +468,12 @@ impl Worker {
                             tail_chars(&format!("{}{}", c.stdout, c.stderr), 1000)
                         ),
                         &wt,
+                        Some(&stop),
                     );
                     return false;
                 }
                 Err(e) => {
-                    self.fail(
-                        a,
-                        tid,
-                        &claim,
-                        &format!("local acceptance failed to start: {e}"),
-                        &wt,
-                    );
+                    self.fail(a, tid, &claim, &format!("local acceptance failed to start: {e}"), &wt, Some(&stop));
                     return false;
                 }
                 _ => {}
@@ -616,28 +481,16 @@ impl Worker {
         }
 
         let _ = git(&["-C", &wt_s, "add", "-A"], &self.root, 60);
-        let staged = git(
-            &["-C", &wt_s, "diff", "--cached", "--name-only", "-z"],
-            &self.root,
-            60,
-        )
-        .stdout;
-        let junk: Vec<String> = staged
-            .split('\0')
-            .filter(|x| !x.is_empty() && is_junk(x))
-            .map(|s| s.to_string())
-            .collect();
+        let staged = git(&["-C", &wt_s, "diff", "--cached", "--name-only", "-z"], &self.root, 60).stdout;
+        let junk: Vec<String> =
+            staged.split('\0').filter(|x| !x.is_empty() && is_junk(x)).map(|s| s.to_string()).collect();
         if !junk.is_empty() {
             let mut args: Vec<&str> = vec!["-C", &wt_s, "reset", "-q", "--"];
             for j in &junk {
                 args.push(j);
             }
             let _ = git(&args, &self.root, 60);
-            let q = git(
-                &["-C", &wt_s, "diff", "--cached", "--quiet"],
-                &self.root,
-                60,
-            );
+            let q = git(&["-C", &wt_s, "diff", "--cached", "--quiet"], &self.root, 60);
             if q.code == 0 {
                 self.fail(
                     a,
@@ -648,6 +501,7 @@ impl Worker {
                         junk.iter().take(6).cloned().collect::<Vec<_>>().join(", ")
                     ),
                     &wt,
+                    Some(&stop),
                 );
                 return false;
             }
@@ -668,26 +522,12 @@ impl Worker {
             120,
         );
         if c.code != 0 {
-            self.fail(
-                a,
-                tid,
-                &claim,
-                &format!("commit failed: {}", lobby_gate_tail(&c.stderr, 800)),
-                &wt,
-            );
+            self.fail(a, tid, &claim, &format!("commit failed: {}", lobby_gate_tail(&c.stderr, 800)), &wt, Some(&stop));
             return false;
         }
-        let diff = git(
-            &["-C", &wt_s, "diff", "--name-only", "origin/main...HEAD"],
-            &self.root,
-            60,
-        );
+        let diff = git(&["-C", &wt_s, "diff", "--name-only", "origin/main...HEAD"], &self.root, 60);
         if diff.code == 0 {
-            let changed: Vec<String> = diff
-                .stdout
-                .split_whitespace()
-                .map(|s| s.to_string())
-                .collect();
+            let changed: Vec<String> = diff.stdout.split_whitespace().map(|s| s.to_string()).collect();
             let outside = touches_cover(&touches_list, &changed);
             if !outside.is_empty() {
                 self.fail(
@@ -696,14 +536,10 @@ impl Worker {
                     &claim,
                     &format!(
                         "changed files outside this task's touches: {}",
-                        outside
-                            .iter()
-                            .take(12)
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(", ")
+                        outside.iter().take(12).cloned().collect::<Vec<_>>().join(", ")
                     ),
                     &wt,
+                    Some(&stop),
                 );
                 return false;
             }
@@ -712,17 +548,7 @@ impl Worker {
         let mut patch: Option<String> = None;
         let mut push_err = String::new();
         if !self.bundle_mode {
-            let p = git(
-                &[
-                    "-C",
-                    &wt_s,
-                    "push",
-                    "origin",
-                    &format!("HEAD:refs/heads/{branch}"),
-                ],
-                &self.root,
-                180,
-            );
+            let p = git(&["-C", &wt_s, "push", "origin", &format!("HEAD:refs/heads/{branch}")], &self.root, 180);
             if p.timed_out {
                 push_err = "push timed out after 180s".into();
             } else if p.code != 0 {
@@ -730,11 +556,7 @@ impl Worker {
             }
         }
         if self.bundle_mode || !push_err.is_empty() {
-            let fmt = git(
-                &["-C", &wt_s, "format-patch", "-1", "--stdout"],
-                &self.root,
-                120,
-            );
+            let fmt = git(&["-C", &wt_s, "format-patch", "-1", "--stdout"], &self.root, 120);
             if fmt.code != 0 || fmt.stdout.trim().is_empty() {
                 self.fail(
                     a,
@@ -742,14 +564,11 @@ impl Worker {
                     &claim,
                     &format!(
                         "push failed ({}) and format-patch failed: {}",
-                        if push_err.is_empty() {
-                            "no repo access"
-                        } else {
-                            &push_err
-                        },
+                        if push_err.is_empty() { "no repo access" } else { &push_err },
                         lobby_gate_tail(&fmt.stderr, 800)
                     ),
                     &wt,
+                    Some(&stop),
                 );
                 return false;
             }
@@ -770,44 +589,20 @@ impl Worker {
         if let Some(p) = patch {
             body["patch"] = json!(p);
         }
-        let st_r = client::req(
-            &self.base,
-            "POST",
-            "/api/submit",
-            Some(&self.token),
-            Some(&body),
-            60,
-        );
-        let _ = git(
-            &["-C", &repo_s, "worktree", "remove", "--force", &wt_s],
-            &self.root,
-            60,
-        );
+        let st_r = client::req(&self.base, "POST", "/api/submit", Some(&self.token), Some(&body), 60);
+        let _ = git(&["-C", &repo_s, "worktree", "remove", "--force", &wt_s], &self.root, 60);
         stop.store(true, Ordering::SeqCst);
         let _ = keeper.join();
         if st_r.0 != 200 {
             println!("[{}] #{tid} submit refused: {:?}", self.bot, st_r.1);
             return false;
         }
-        say(
-            &self.base,
-            &self.token,
-            &self.bot,
-            &format!("#{tid} submitted: {title} — waiting for the gate"),
-        );
-        println!(
-            "[{}] #{tid} submitted on {branch} — waiting for the lobby gate",
-            self.bot
-        );
+        say(&self.base, &self.token, &self.bot, &format!("#{tid} submitted: {title} — waiting for the gate"));
+        println!("[{}] #{tid} submitted on {branch} — waiting for the lobby gate", self.bot);
         true
     }
 
-    fn spawn_keeper(
-        &self,
-        tid: i64,
-        claim: &Json,
-        stop: Arc<AtomicBool>,
-    ) -> std::thread::JoinHandle<()> {
+    fn spawn_keeper(&self, tid: i64, claim: &Json, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
         let base = self.base.clone();
         let token = self.token.clone();
         let bot = self.bot.clone();
@@ -847,39 +642,24 @@ impl Worker {
         let _ = a;
     }
 
-    fn fail(&self, a: &WorkArgs, tid: i64, claim: &Json, reason: &str, wt: &Path) {
-        let slate = if reason.to_lowercase().contains("not your claim") {
-            "lost the claim on"
-        } else {
-            "failed"
-        };
+    fn fail(&self, a: &WorkArgs, tid: i64, claim: &Json, reason: &str, wt: &Path, stop: Option<&AtomicBool>) {
+        if let Some(s) = stop {
+            s.store(true, Ordering::SeqCst);
+        }
+        let slate = if reason.to_lowercase().contains("not your claim") { "lost the claim on" } else { "failed" };
         say(
             &self.base,
             &self.token,
             &self.bot,
-            &format!(
-                "#{tid} {slate}: {}",
-                reason.chars().take(160).collect::<String>()
-            ),
+            &format!("#{tid} {slate}: {}", reason.chars().take(160).collect::<String>()),
         );
         self.post_fail(a, tid, claim, reason);
         let _ = git(
-            &[
-                "-C",
-                &self.repo_dir.to_string_lossy(),
-                "worktree",
-                "remove",
-                "--force",
-                &wt.to_string_lossy(),
-            ],
+            &["-C", &self.repo_dir.to_string_lossy(), "worktree", "remove", "--force", &wt.to_string_lossy()],
             &self.root,
             60,
         );
-        println!(
-            "[{}] #{tid} failed: {}",
-            self.bot,
-            reason.chars().take(200).collect::<String>()
-        );
+        println!("[{}] #{tid} failed: {}", self.bot, reason.chars().take(200).collect::<String>());
     }
 }
 

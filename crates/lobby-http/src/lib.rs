@@ -7,11 +7,11 @@ use lobby_core::store::{now, random_hex, truncate_chars};
 use lobby_core::App;
 use lobby_gate::{git, tail};
 use serde_json::{json, Value as Json};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+use tiny_http::{Header, Method, Request, Response, Server};
 
 pub mod page;
 
@@ -64,23 +64,20 @@ fn parse_url(url: &str) -> (String, Vec<(String, String)>) {
 }
 
 fn query_get<'a>(qs: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    qs.iter()
-        .rev()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
+    qs.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+/// Python's `int(body.get(...))` accepts both JSON numbers and numeric strings.
+fn json_i64(v: &Json) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
 }
 
 fn get_header(req: &Request, name: &'static str) -> Option<String> {
-    req.headers()
-        .iter()
-        .find(|h| h.field.equiv(name))
-        .map(|h| h.value.as_str().to_string())
+    req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().to_string())
 }
 
 fn send_bytes(req: Request, code: u16, body: Vec<u8>, ctype: &str, cache: Option<&str>) {
-    let mut resp = Response::from_data(body)
-        .with_status_code(code)
-        .with_header(header_of("Content-Type", ctype));
+    let mut resp = Response::from_data(body).with_status_code(code).with_header(header_of("Content-Type", ctype));
     if let Some(c) = cache {
         resp = resp.with_header(header_of("Cache-Control", c));
     } else {
@@ -114,43 +111,11 @@ fn read_body(req: &mut Request, max_body: usize) -> Result<Json, bool> {
     Ok(serde_json::from_slice::<Json>(&buf).unwrap_or_else(|_| json!({})))
 }
 
-struct SseStream {
-    rx: std::sync::mpsc::Receiver<String>,
-    pending: Vec<u8>,
-    first: bool,
-    name: String,
-}
-
-impl Read for SseStream {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        loop {
-            if !self.pending.is_empty() {
-                let n = self.pending.len().min(buf.len());
-                buf[..n].copy_from_slice(&self.pending[..n]);
-                self.pending.drain(..n);
-                return Ok(n);
-            }
-            let chunk = if self.first {
-                self.first = false;
-                format!(": lobby {}\n\n", self.name)
-            } else {
-                match self.rx.recv_timeout(Duration::from_secs(15)) {
-                    Ok(m) => format!("data: {m}\n\n"),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => ": ping\n\n".to_string(),
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
-                }
-            };
-            self.pending = chunk.into_bytes();
-        }
-    }
-}
-
 fn host_ok(app: &App, m: &Json) -> bool {
     !(app.cfg.host_writes_only && m["role"].as_str() != Some("host"))
 }
 
-const HOST_ONLY_MSG: &str =
-    "host only: this lobby runs --host-writes-only (the public link is on) — use the host code";
+const HOST_ONLY_MSG: &str = "host only: this lobby runs --host-writes-only (the public link is on) — use the host code";
 
 fn token_of(req: &Request, qs: &[(String, String)]) -> Option<String> {
     get_header(req, "X-Lobby-Token").or_else(|| query_get(qs, "token").map(|s| s.to_string()))
@@ -165,13 +130,7 @@ fn handle_get(app: Arc<App>, req: Request) {
     let (path, qs) = parse_url(req.url());
     let cfg = app.cfg.clone();
     if path == "/" || path == "/index.html" || path.starts_with("/i/") {
-        return send_bytes(
-            req,
-            200,
-            page::PAGE.as_bytes().to_vec(),
-            "text/html; charset=utf-8",
-            None,
-        );
+        return send_bytes(req, 200, page::PAGE.as_bytes().to_vec(), "text/html; charset=utf-8", None);
     }
     if path == "/lobby" {
         // The joiner fetches the host's current binary (what `GET /lobby.py` served before).
@@ -215,21 +174,8 @@ fn handle_get(app: Arc<App>, req: Request) {
     if path == "/repo.bundle" {
         let tmp = lobby_gate::scratch_dir("lobby-bundle-");
         let out = tmp.join("repo.bundle");
-        let b = git(
-            &[
-                "bundle",
-                "create",
-                &out.to_string_lossy(),
-                "HEAD",
-                "refs/heads/main",
-            ],
-            &cfg.repo,
-        );
-        let data = if b.code == 0 {
-            std::fs::read(&out).ok()
-        } else {
-            None
-        };
+        let b = git(&["bundle", "create", &out.to_string_lossy(), "HEAD", "refs/heads/main"], &cfg.repo);
+        let data = if b.code == 0 { std::fs::read(&out).ok() } else { None };
         let _ = std::fs::remove_dir_all(&tmp);
         return match data {
             Some(data) => send_bytes(req, 200, data, "application/octet-stream", None),
@@ -242,24 +188,35 @@ fn handle_get(app: Arc<App>, req: Request) {
     if path == "/api/events" {
         let (id, rx) = app.subscribe();
         let name = app.lobby_row()["name"].as_str().unwrap_or("").to_string();
-        let stream = SseStream {
-            rx,
-            pending: Vec::new(),
-            first: true,
-            name,
-        };
-        let resp = Response::new(
-            StatusCode(200),
-            vec![
-                header_of("Content-Type", "text/event-stream"),
-                header_of("Cache-Control", "no-cache"),
-                header_of("X-Accel-Buffering", "no"),
-            ],
-            Box::new(stream),
-            None,
-            None,
-        );
-        let _ = req.respond(resp);
+        // tiny_http buffers a streaming `Response` body in its 1 KB socket BufWriter and only
+        // flushes when the reader reaches EOF, so an SSE interval sits unsent. Take the raw
+        // writer and flush each chunk ourselves, matching the Python `_sse` flush-per-chunk.
+        let mut w = req.into_writer();
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nTransfer-Encoding: chunked\r\n\r\n";
+        if w.write_all(head.as_bytes()).is_err() || w.flush().is_err() {
+            app.unsubscribe(id);
+            return;
+        }
+        let mut first = true;
+        loop {
+            let chunk = if first {
+                first = false;
+                format!(": lobby {name}\n\n")
+            } else {
+                match rx.recv_timeout(Duration::from_secs(15)) {
+                    Ok(m) => format!("data: {m}\n\n"),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => ": ping\n\n".to_string(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            };
+            if writeln!(w, "{:x}", chunk.len()).is_err()
+                || w.write_all(chunk.as_bytes()).is_err()
+                || w.write_all(b"\r\n").is_err()
+                || w.flush().is_err()
+            {
+                break;
+            }
+        }
         app.unsubscribe(id);
         return;
     }
@@ -274,8 +231,7 @@ fn handle_get(app: Arc<App>, req: Request) {
         let ts = now();
         let created = {
             let st = app.store.lock().unwrap();
-            st.ensure_bot(&bot, m["name"].as_str().unwrap_or(""), &bot, ts)
-                .unwrap_or(false)
+            st.ensure_bot(&bot, m["name"].as_str().unwrap_or(""), &bot, ts).unwrap_or(false)
         };
         if created {
             app.emit("bot.joined", json!({"bot": bot, "member": m["name"]}));
@@ -296,27 +252,14 @@ fn handle_post(app: Arc<App>, mut req: Request) {
     let body = match read_body(&mut req, cfg.max_body) {
         Ok(b) => b,
         Err(_) => {
-            return err_json(
-                req,
-                413,
-                format!(
-                    "request body is larger than {} MB",
-                    cfg.max_body / (1024 * 1024)
-                ),
-            )
+            return err_json(req, 413, format!("request body is larger than {} MB", cfg.max_body / (1024 * 1024)))
         }
     };
     let m = member_of(&app, &req, &qs);
 
     match path.as_str() {
         "/api/join" => {
-            let name: String = body["name"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(40)
-                .collect();
+            let name: String = body["name"].as_str().unwrap_or("").trim().chars().take(40).collect();
             if name.is_empty() {
                 return err_json(req, 400, "name required");
             }
@@ -340,26 +283,15 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             let Some(m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let bid: String = body["id"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(64)
-                .collect();
+            let bid: String = body["id"].as_str().unwrap_or("").trim().chars().take(64).collect();
             if bid.is_empty() {
                 return err_json(req, 400, "bot id required");
             }
             if bid == "host" && m["role"].as_str() != Some("host") {
                 return err_json(req, 400, "'host' is the host's name; pick another bot id");
             }
-            let name: String = body["name"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&bid)
-                .chars()
-                .take(64)
-                .collect();
+            let name: String =
+                body["name"].as_str().filter(|s| !s.is_empty()).unwrap_or(&bid).chars().take(64).collect();
             {
                 let st = app.store.lock().unwrap();
                 let _ = st.upsert_bot(&bid, m["name"].as_str().unwrap_or(""), &name, "idle", now());
@@ -381,7 +313,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             let Some(_m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let bid = body["bot"].as_str().unwrap_or("").to_string();
+            let bid = body["bot"].as_str().unwrap_or("").trim().to_string();
             {
                 let st = app.store.lock().unwrap();
                 let _ = st.touch_bot(&bid, body["status"].as_str().unwrap_or("idle"), now());
@@ -392,16 +324,14 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             let Some(_m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let tid = body["task"].as_i64().unwrap_or(0);
+            let tid = json_i64(&body["task"]).unwrap_or(0);
             let bot = body["bot"].as_str().unwrap_or("").to_string();
-            let Some(_claim) = body.get("claim").filter(|v| !v.is_null()) else {
-                return err_json(
-                    req,
-                    409,
-                    "claim token required (run work from the lobby's own lobby binary)",
-                );
+            let Some(claim_val) = body.get("claim").filter(|v| !v.is_null()) else {
+                return err_json(req, 409, "claim token required (run work from the lobby's own lobby binary)");
             };
-            let claim = body["claim"].as_i64().unwrap_or(0);
+            let Some(claim) = json_i64(claim_val) else {
+                return err_json(req, 409, "not your claim");
+            };
             let changed = {
                 let st = app.store.lock().unwrap();
                 st.conn
@@ -422,10 +352,10 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             let Some(_m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let tid = body["task"].as_i64().unwrap_or(0);
+            let tid = json_i64(&body["task"]).unwrap_or(0);
             let bot = body["bot"].as_str().unwrap_or("").to_string();
             let branch = body["branch"].as_str().unwrap_or("").trim().to_string();
-            let claim = body["claim"].as_i64();
+            let claim = body.get("claim").filter(|v| !v.is_null()).and_then(json_i64);
             app.reap_expired(now());
             let ok = {
                 let st = app.store.lock().unwrap();
@@ -441,32 +371,20 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !ok {
                 return err_json(req, 409, "not your claim");
             }
-            let patch = body["patch"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string());
+            let patch = body["patch"].as_str().filter(|s| !s.is_empty()).map(|s| s.to_string());
             let summary = body["summary"].as_str().unwrap_or("");
             app.submit_task(tid, &branch, summary, patch.as_deref());
-            let title = app
-                .store
-                .lock()
-                .unwrap()
-                .get_task(tid)
-                .map(|t| t["title"].clone())
-                .unwrap_or(Json::Null);
-            app.emit(
-                "task.submitted",
-                json!({"id": tid, "title": title, "bot": bot, "branch": branch}),
-            );
+            let title = app.store.lock().unwrap().get_task(tid).map(|t| t["title"].clone()).unwrap_or(Json::Null);
+            app.emit("task.submitted", json!({"id": tid, "title": title, "bot": bot, "branch": branch}));
             send_json(req, 200, Some(json!({"ok": true, "state": "submitted"})));
         }
         "/api/fail" => {
             let Some(_m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let tid = body["task"].as_i64().unwrap_or(0);
+            let tid = json_i64(&body["task"]).unwrap_or(0);
             let bot = body["bot"].as_str().unwrap_or("").to_string();
-            let claim = body["claim"].as_i64();
+            let claim = body.get("claim").filter(|v| !v.is_null()).and_then(json_i64);
             app.reap_expired(now());
             let ok = {
                 let st = app.store.lock().unwrap();
@@ -490,7 +408,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             let Some(m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let Some(tid) = body["task"].as_i64() else {
+            let Some(tid) = json_i64(&body["task"]) else {
                 return err_json(req, 400, "task id required");
             };
             let row = { app.store.lock().unwrap().get_task(tid) };
@@ -522,10 +440,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                     rusqlite::params![note, now(), tid],
                 );
             }
-            app.emit(
-                "task.requeued",
-                json!({"id": tid, "title": row["title"], "by": m["name"]}),
-            );
+            app.emit("task.requeued", json!({"id": tid, "title": row["title"], "by": m["name"]}));
             send_json(req, 200, Some(json!({"ok": true, "id": tid})));
         }
         "/api/task" => {
@@ -534,22 +449,19 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             };
             let touches = match body.get("touches") {
                 None | Some(Json::Null) => Some(vec!["*".to_string()]),
-                Some(Json::String(s)) => Some(
-                    s.split(',')
-                        .map(|x| x.trim().to_string())
-                        .filter(|x| !x.is_empty())
-                        .collect::<Vec<_>>(),
-                ),
-                Some(Json::Array(a)) => Some(
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect::<Vec<_>>(),
-                ),
+                Some(Json::String(s)) => {
+                    Some(s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>())
+                }
+                Some(Json::Array(a)) => {
+                    Some(a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect::<Vec<_>>())
+                }
                 _ => Some(vec!["*".to_string()]),
             };
+            // Python's add_task takes `int(d)` for `str(d).isdigit()`: numbers and digit strings,
+            // never negative ids.
             let deps: Vec<i64> = body["deps"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|d| d.as_i64()).collect())
+                .map(|a| a.iter().filter_map(json_i64).filter(|d| *d >= 0).collect())
                 .unwrap_or_default();
             let (tid, err) = app.add_task(
                 body["title"].as_str().unwrap_or(""),
@@ -557,7 +469,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 body["accept"].as_str().unwrap_or(""),
                 touches,
                 deps,
-                body["priority"].as_i64().unwrap_or(0),
+                json_i64(&body["priority"]).unwrap_or(0),
             );
             match tid {
                 None => err_json(req, 400, err),
@@ -582,60 +494,33 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 .unwrap_or_else(|| app.lobby_row()["goal"].as_str().unwrap_or("").to_string());
             let goal = goal.trim().to_string();
             if goal.is_empty() {
-                return err_json(
-                    req,
-                    400,
-                    "no goal: start the lobby with --goal or send a goal in the body",
-                );
+                return err_json(req, 400, "no goal: start the lobby with --goal or send a goal in the body");
             }
             let (items, err) = run_planner(&app, &goal);
-            drop(guard);
             let Some(items) = items else {
                 return err_json(req, 502, err);
             };
+            // Hold PLAN_LOCK through apply_plan exactly like the Python server: a second
+            // planner pass must not interleave while keys are still being written.
             let res = apply_plan(&app, &items);
-            let titles: Vec<Json> = res["added"]
-                .as_array()
-                .map(|a| a.iter().map(|t| t["title"].clone()).collect())
-                .unwrap_or_default();
-            app.emit(
-                "plan.added",
-                json!({"count": titles.len(), "titles": titles}),
-            );
+            drop(guard);
+            let titles: Vec<Json> =
+                res["added"].as_array().map(|a| a.iter().map(|t| t["title"].clone()).collect()).unwrap_or_default();
+            app.emit("plan.added", json!({"count": titles.len(), "titles": titles}));
             send_json(req, 200, Some(res));
         }
         "/api/note" => {
             let Some(m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let text: String = body["text"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(1000)
-                .collect();
+            let text: String = body["text"].as_str().unwrap_or("").trim().chars().take(1000).collect();
             if text.is_empty() {
                 return err_json(req, 400, "text required");
             }
-            let author: String = body["bot"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(60)
-                .collect();
-            let author = if author.is_empty() {
-                m["name"].as_str().unwrap_or("").to_string()
-            } else {
-                author
-            };
+            let author: String = body["bot"].as_str().unwrap_or("").trim().chars().take(60).collect();
+            let author = if author.is_empty() { m["name"].as_str().unwrap_or("").to_string() } else { author };
             if author == "host" && m["role"].as_str() != Some("host") {
-                return err_json(
-                    req,
-                    403,
-                    "the name 'host' is the host's; pick another bot name",
-                );
+                return err_json(req, 403, "the name 'host' is the host's; pick another bot name");
             }
             {
                 let st = app.store.lock().unwrap();
@@ -651,12 +536,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !host_ok(&app, &m) {
                 return err_json(req, 403, HOST_ONLY_MSG);
             }
-            let note: String = body["note"]
-                .as_str()
-                .unwrap_or("")
-                .chars()
-                .take(200)
-                .collect();
+            let note: String = body["note"].as_str().unwrap_or("").chars().take(200).collect();
             let mut code = String::new();
             for _ in 0..8 {
                 let cand = new_invite_code();
@@ -673,26 +553,13 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 return err_json(req, 500, "could not allocate an invite code");
             }
             app.emit("invite.created", json!({"code": code, "by": m["name"]}));
-            send_json(
-                req,
-                200,
-                Some(json!({"code": code, "link": format!("/i/{code}"), "uses": 0})),
-            );
+            send_json(req, 200, Some(json!({"code": code, "link": format!("/i/{code}"), "uses": 0})));
         }
         "/api/invite/redeem" => {
             let code = norm_code(body["code"].as_str().unwrap_or(""));
-            let name: String = body["name"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(40)
-                .collect();
-            let name = if name.is_empty() {
-                format!("guest-{}", truncate_chars(&code.to_lowercase(), 3))
-            } else {
-                name
-            };
+            let name: String = body["name"].as_str().unwrap_or("").trim().chars().take(40).collect();
+            let name =
+                if name.is_empty() { format!("guest-{}", truncate_chars(&code.to_lowercase(), 3)) } else { name };
             let inv = { app.store.lock().unwrap().find_invite(&code) };
             if inv.is_none() {
                 return err_json(req, 404, "no such invite code");
@@ -721,11 +588,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !host_ok(&app, &m) {
                 return err_json(req, 403, HOST_ONLY_MSG);
             }
-            let kind = body["kind"]
-                .as_str()
-                .unwrap_or("text")
-                .trim()
-                .to_lowercase();
+            let kind = body["kind"].as_str().unwrap_or("text").trim().to_lowercase();
             let author = m["name"].as_str().unwrap_or("").to_string();
             if kind == "image" {
                 let url = body["data_url"].as_str().unwrap_or("");
@@ -735,14 +598,14 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 let Some((meta_part, b64)) = rest.split_once(',') else {
                     return err_json(req, 400, "an image needs a data:image/...;base64 URL");
                 };
+                if b64.is_empty() {
+                    return err_json(req, 400, "an image needs a data:image/...;base64 URL");
+                }
                 let Some(ctype_raw) = meta_part.strip_suffix(";base64") else {
                     return err_json(req, 400, "an image needs a data:image/...;base64 URL");
                 };
                 let ctype = ctype_raw.to_lowercase();
-                if !matches!(
-                    ctype.as_str(),
-                    "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp"
-                ) {
+                if !matches!(ctype.as_str(), "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp") {
                     return err_json(
                         req,
                         400,
@@ -763,17 +626,11 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                     "image/webp" => "webp",
                     _ => "bin",
                 };
-                let caption: String = body["body"]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(200)
-                    .collect();
+                let caption: String = body["body"].as_str().unwrap_or("").chars().take(200).collect();
                 let pending = format!("pending.{ext}");
                 let bid = {
                     let st = app.store.lock().unwrap();
-                    st.insert_brief(now(), &author, "image", &caption, Some(&pending))
-                        .unwrap_or(0)
+                    st.insert_brief(now(), &author, "image", &caption, Some(&pending)).unwrap_or(0)
                 };
                 let dir = cfg.state_dir.join("brief");
                 let _ = std::fs::create_dir_all(&dir);
@@ -785,45 +642,26 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                     }
                     Err(e) => return err_json(req, 500, format!("could not write image: {e}")),
                 }
-                app.emit(
-                    "brief.added",
-                    json!({"id": bid, "bkind": "image", "author": author}),
-                );
+                app.emit("brief.added", json!({"id": bid, "bkind": "image", "author": author}));
                 return send_json(req, 200, Some(json!({"id": bid, "kind": "image"})));
             }
-            let text: String = body["body"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(4000)
-                .collect();
+            let text: String = body["body"].as_str().unwrap_or("").trim().chars().take(4000).collect();
             if text.is_empty() {
                 return err_json(req, 400, "body required");
             }
             let kind = if kind == "link" { "link" } else { "text" };
             let bid = {
                 let st = app.store.lock().unwrap();
-                st.insert_brief(now(), &author, kind, &text, None)
-                    .unwrap_or(0)
+                st.insert_brief(now(), &author, kind, &text, None).unwrap_or(0)
             };
-            app.emit(
-                "brief.added",
-                json!({"id": bid, "bkind": kind, "author": author}),
-            );
+            app.emit("brief.added", json!({"id": bid, "bkind": kind, "author": author}));
             send_json(req, 200, Some(json!({"id": bid, "kind": kind})));
         }
         "/api/idea" => {
             let Some(m) = m else {
                 return err_json(req, 401, "join first");
             };
-            let text: String = body["text"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(2000)
-                .collect();
+            let text: String = body["text"].as_str().unwrap_or("").trim().chars().take(2000).collect();
             if text.is_empty() {
                 return err_json(req, 400, "text required");
             }
@@ -832,10 +670,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
                 let st = app.store.lock().unwrap();
                 st.insert_idea(now(), &author, &text).unwrap_or(0)
             };
-            app.emit(
-                "idea.created",
-                json!({"id": iid, "author": author, "text": truncate_chars(&text, 200)}),
-            );
+            app.emit("idea.created", json!({"id": iid, "author": author, "text": truncate_chars(&text, 200)}));
             send_json(req, 200, Some(json!({"id": iid, "state": "pending"})));
         }
         "/api/brain" => {
@@ -875,27 +710,14 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             if !cfg.auto_mode {
                 return err_json(req, 409, "auto mode is not on for this lobby");
             }
-            if app
-                .meta_get("auto_state")
-                .filter(|s| !s.is_empty())
-                .is_none()
-            {
-                return err_json(
-                    req,
-                    409,
-                    "auto is already running — resume is only for done, stalled or paused",
-                );
+            if app.meta_get("auto_state").filter(|s| !s.is_empty()).is_none() {
+                return err_json(req, 409, "auto is already running — resume is only for done, stalled or paused");
             }
-            let bonus = app
-                .meta_get("auto_rounds_bonus")
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0)
+            let bonus = app.meta_get("auto_rounds_bonus").and_then(|s| s.parse::<i64>().ok()).unwrap_or(0)
                 + cfg.auto_resume_rounds;
             let last_note: i64 = {
                 let st = app.store.lock().unwrap();
-                st.conn
-                    .query_row("SELECT COALESCE(MAX(id), 0) FROM notes", [], |r| r.get(0))
-                    .unwrap_or(0)
+                st.conn.query_row("SELECT COALESCE(MAX(id), 0) FROM notes", [], |r| r.get(0)).unwrap_or(0)
             };
             app.meta_set("auto_state", "");
             app.meta_set("auto_streak", "0");
@@ -904,11 +726,7 @@ fn handle_post(app: Arc<App>, mut req: Request) {
             app.meta_set("auto_summary", "");
             app.emit("auto.resumed", json!({"by": m["name"], "bonus": bonus}));
             app.wake_brain();
-            send_json(
-                req,
-                200,
-                Some(json!({"ok": true, "auto": app.auto_status()})),
-            );
+            send_json(req, 200, Some(json!({"ok": true, "auto": app.auto_status()})));
         }
         _ => err_json(req, 404, "no such path"),
     }

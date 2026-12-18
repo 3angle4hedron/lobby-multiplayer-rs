@@ -49,19 +49,14 @@ CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 "#;
 
 pub fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// Hex token from the OS random device, like Python's `secrets.token_hex`.
 pub fn random_hex(bytes: usize) -> String {
     use std::io::Read;
     let mut buf = vec![0u8; bytes];
-    let ok = std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .is_ok();
+    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).is_ok();
     if !ok {
         // Extremely unlikely on Linux; mix the clock so we never return a constant token.
         let mut x = (now().to_bits()).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -89,11 +84,7 @@ pub fn row_dict(mut d: Json) -> Json {
                 Json::Array(_) => v.clone(),
                 _ => json!(["*"]),
             };
-            let parsed = if parsed.is_null() {
-                json!(["*"])
-            } else {
-                parsed
-            };
+            let parsed = if parsed.is_null() { json!(["*"]) } else { parsed };
             o.insert("touches".into(), parsed);
         }
         if let Some(v) = o.get("deps").cloned() {
@@ -118,9 +109,7 @@ fn row_json(row: &Row<'_>, names: &[String]) -> rusqlite::Result<Json> {
             rusqlite::types::Value::Integer(i) => json!(i),
             rusqlite::types::Value::Real(f) => json!(f),
             rusqlite::types::Value::Text(t) => Json::String(t),
-            rusqlite::types::Value::Blob(b) => {
-                Json::String(String::from_utf8_lossy(&b).into_owned())
-            }
+            rusqlite::types::Value::Blob(b) => Json::String(String::from_utf8_lossy(&b).into_owned()),
         };
         m.insert(name.clone(), j);
     }
@@ -168,23 +157,12 @@ impl Store {
             self.conn.execute(
                 "INSERT INTO lobby(id, name, goal, repo, repo_url, verify, lease_secs, created)
                  VALUES (1,?,?,?,?,?,?,?)",
-                params![
-                    name,
-                    goal.unwrap_or(""),
-                    repo,
-                    repo_url,
-                    verify,
-                    lease_secs,
-                    now()
-                ],
+                params![name, goal.unwrap_or(""), repo, repo_url, verify, lease_secs, now()],
             )?;
         } else {
             let row = &existing[0];
-            let keep_name = if name.is_empty() {
-                row["name"].as_str().unwrap_or("lobby").to_string()
-            } else {
-                name.to_string()
-            };
+            let keep_name =
+                if name.is_empty() { row["name"].as_str().unwrap_or("lobby").to_string() } else { name.to_string() };
             let keep_goal = match goal {
                 Some(g) => g.to_string(),
                 None => row["goal"].as_str().unwrap_or("").to_string(),
@@ -200,9 +178,7 @@ impl Store {
     // ------------------------------------------------------------------ meta
     pub fn meta_get(&self, key: &str) -> Option<String> {
         self.conn
-            .query_row("SELECT v FROM meta WHERE k=?", params![key], |r| {
-                r.get::<_, Option<String>>(0)
-            })
+            .query_row("SELECT v FROM meta WHERE k=?", params![key], |r| r.get::<_, Option<String>>(0))
             .ok()
             .flatten()
     }
@@ -217,27 +193,18 @@ impl Store {
 
     // ------------------------------------------------------------------ events
     pub fn insert_event(&self, ts: f64, kind: &str, data: &str) -> rusqlite::Result<i64> {
-        self.conn.execute(
-            "INSERT INTO events(ts, kind, data) VALUES (?,?,?)",
-            params![ts, kind, data],
-        )?;
+        self.conn.execute("INSERT INTO events(ts, kind, data) VALUES (?,?,?)", params![ts, kind, data])?;
         Ok(self.conn.last_insert_rowid())
     }
 
     pub fn recent_events(&self, limit: i64) -> Vec<Json> {
-        let rows = query_rows(
-            &self.conn,
-            &format!("SELECT * FROM events ORDER BY id DESC LIMIT {limit}"),
-            &[],
-        )
-        .unwrap_or_default();
+        let rows = query_rows(&self.conn, &format!("SELECT * FROM events ORDER BY id DESC LIMIT {limit}"), &[])
+            .unwrap_or_default();
         let mut out: Vec<Json> = rows
             .into_iter()
             .map(|r| {
-                let data = r["data"]
-                    .as_str()
-                    .and_then(|s| serde_json::from_str::<Json>(s).ok())
-                    .unwrap_or_else(|| json!({}));
+                let data =
+                    r["data"].as_str().and_then(|s| serde_json::from_str::<Json>(s).ok()).unwrap_or_else(|| json!({}));
                 json!({"id": r["id"], "ts": r["ts"], "kind": r["kind"], "data": data})
             })
             .collect();
@@ -247,10 +214,7 @@ impl Store {
 
     // ------------------------------------------------------------------ members / bots
     pub fn create_member(&self, token: &str, name: &str, ts: f64) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "INSERT INTO members(token, name, joined) VALUES (?,?,?)",
-            params![token, name, ts],
-        )?;
+        self.conn.execute("INSERT INTO members(token, name, joined) VALUES (?,?,?)", params![token, name, ts])?;
         Ok(())
     }
 
@@ -267,25 +231,12 @@ impl Store {
     }
 
     pub fn members_list(&self) -> Vec<Json> {
-        query_rows(
-            &self.conn,
-            "SELECT name, joined FROM members ORDER BY joined",
-            &[],
-        )
-        .unwrap_or_default()
+        query_rows(&self.conn, "SELECT name, joined FROM members ORDER BY joined", &[]).unwrap_or_default()
     }
 
-    pub fn ensure_bot(
-        &self,
-        id: &str,
-        member: &str,
-        name: &str,
-        ts: f64,
-    ) -> rusqlite::Result<bool> {
-        let exists: bool = self
-            .conn
-            .query_row("SELECT 1 FROM bots WHERE id=?", params![id], |_| Ok(true))
-            .unwrap_or(false);
+    pub fn ensure_bot(&self, id: &str, member: &str, name: &str, ts: f64) -> rusqlite::Result<bool> {
+        let exists: bool =
+            self.conn.query_row("SELECT 1 FROM bots WHERE id=?", params![id], |_| Ok(true)).unwrap_or(false);
         if !exists {
             self.conn.execute(
                 "INSERT INTO bots(id, member, name, status, last_seen) VALUES (?,?,?,?,?)",
@@ -296,14 +247,7 @@ impl Store {
         Ok(!exists)
     }
 
-    pub fn upsert_bot(
-        &self,
-        id: &str,
-        member: &str,
-        name: &str,
-        status: &str,
-        ts: f64,
-    ) -> rusqlite::Result<()> {
+    pub fn upsert_bot(&self, id: &str, member: &str, name: &str, status: &str, ts: f64) -> rusqlite::Result<()> {
         self.conn.execute(
             "INSERT INTO bots(id, member, name, status, last_seen) VALUES (?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen",
@@ -313,16 +257,12 @@ impl Store {
     }
 
     pub fn touch_bot(&self, id: &str, status: &str, ts: f64) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "UPDATE bots SET last_seen=?, status=? WHERE id=?",
-            params![ts, status, id],
-        )?;
+        self.conn.execute("UPDATE bots SET last_seen=?, status=? WHERE id=?", params![ts, status, id])?;
         Ok(())
     }
 
     pub fn bots_list(&self, ts: f64) -> Vec<Json> {
-        let rows =
-            query_rows(&self.conn, "SELECT * FROM bots ORDER BY name", &[]).unwrap_or_default();
+        let rows = query_rows(&self.conn, "SELECT * FROM bots ORDER BY name", &[]).unwrap_or_default();
         rows.into_iter()
             .map(|mut d| {
                 let last = d["last_seen"].as_f64().unwrap_or(0.0);
@@ -353,20 +293,12 @@ impl Store {
     /// Claim bookkeeping: find a claimable open task, fence it, return (task, reaped events).
     /// The caller emits the events; this only mutates the DB.
     pub fn reap_expired(&self, ts: f64, max_attempts: i64) -> rusqlite::Result<Vec<Json>> {
-        let dead = query_rows(
-            &self.conn,
-            "SELECT * FROM tasks WHERE state='claimed' AND lease_until < ?",
-            &[&ts],
-        )?;
+        let dead = query_rows(&self.conn, "SELECT * FROM tasks WHERE state='claimed' AND lease_until < ?", &[&ts])?;
         let mut events = Vec::new();
         for r in dead {
             let id = r["id"].as_i64().unwrap_or(0);
             let attempts = r["attempts"].as_i64().unwrap_or(0) + 1;
-            let state = if attempts >= max_attempts {
-                "blocked"
-            } else {
-                "open"
-            };
+            let state = if attempts >= max_attempts { "blocked" } else { "open" };
             self.conn.execute(
                 "UPDATE tasks SET state=?, attempts=?, claimant=NULL, lease_until=NULL,
                         last_error=?, updated=? WHERE id=?",
@@ -389,11 +321,7 @@ impl Store {
         max_attempts: i64,
     ) -> rusqlite::Result<(Option<Json>, Vec<Json>)> {
         let reaped = self.reap_expired(ts, max_attempts)?;
-        let active = query_rows(
-            &self.conn,
-            "SELECT touches FROM tasks WHERE state IN ('claimed','submitted')",
-            &[],
-        )?;
+        let active = query_rows(&self.conn, "SELECT touches FROM tasks WHERE state IN ('claimed','submitted')", &[])?;
         let active_touches: Vec<Vec<String>> = active
             .iter()
             .map(|r| {
@@ -401,24 +329,17 @@ impl Store {
                     .unwrap_or_else(|_| vec!["*".to_string()])
             })
             .collect();
-        let open = query_rows(
-            &self.conn,
-            "SELECT * FROM tasks WHERE state='open' ORDER BY priority DESC, id",
-            &[],
-        )?;
+        let open = query_rows(&self.conn, "SELECT * FROM tasks WHERE state='open' ORDER BY priority DESC, id", &[])?;
         for r in open {
             let id = r["id"].as_i64().unwrap_or(0);
             let deps: Vec<i64> =
-                serde_json::from_str::<Vec<i64>>(r["deps"].as_str().unwrap_or("[]"))
-                    .unwrap_or_default();
+                serde_json::from_str::<Vec<i64>>(r["deps"].as_str().unwrap_or("[]")).unwrap_or_default();
             if !deps.is_empty() {
                 let mut all_merged = true;
                 for d in &deps {
                     let st = self
                         .conn
-                        .query_row("SELECT state FROM tasks WHERE id=?", params![d], |row| {
-                            row.get::<_, String>(0)
-                        })
+                        .query_row("SELECT state FROM tasks WHERE id=?", params![d], |row| row.get::<_, String>(0))
                         .unwrap_or_else(|_| String::new());
                     if st != "merged" {
                         all_merged = false;
@@ -429,13 +350,9 @@ impl Store {
                     continue;
                 }
             }
-            let tt: Vec<String> =
-                serde_json::from_str::<Vec<String>>(r["touches"].as_str().unwrap_or("[\"*\"]"))
-                    .unwrap_or_else(|_| vec!["*".to_string()]);
-            if active_touches
-                .iter()
-                .any(|at| crate::tasks::task_conflicts(&tt, at))
-            {
+            let tt: Vec<String> = serde_json::from_str::<Vec<String>>(r["touches"].as_str().unwrap_or("[\"*\"]"))
+                .unwrap_or_else(|_| vec!["*".to_string()]);
+            if active_touches.iter().any(|at| crate::tasks::task_conflicts(&tt, at)) {
                 continue;
             }
             let changed = self.conn.execute(
@@ -474,11 +391,7 @@ impl Store {
             return Ok(None);
         }
         let attempts = r["attempts"].as_i64().unwrap_or(0) + 1;
-        let new_state = if attempts >= max_attempts {
-            "blocked"
-        } else {
-            "open"
-        };
+        let new_state = if attempts >= max_attempts { "blocked" } else { "open" };
         let err: String = tail_chars(reason, 2000);
         self.conn.execute(
             "UPDATE tasks SET state=?, attempts=?, last_error=?, claimant=NULL,
@@ -521,28 +434,20 @@ impl Store {
         if tt.is_empty() {
             tt = vec!["*".to_string()];
         }
-        let bad: Vec<&String> = tt
-            .iter()
-            .filter(|x| x.starts_with('/') || x.starts_with(".."))
-            .collect();
+        let bad: Vec<&String> = tt.iter().filter(|x| x.starts_with('/') || x.starts_with("..")).collect();
         if !bad.is_empty() {
             return Ok((
                 None,
                 format!(
                     "touches must be repo-relative paths; got {}",
-                    bad.iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    bad.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
                 ),
             ));
         }
         let mut deps = deps;
         deps.sort_unstable();
         deps.dedup();
-        let nxt: i64 = self
-            .conn
-            .query_row("SELECT COALESCE(MAX(id),0)+1 FROM tasks", [], |r| r.get(0))?;
+        let nxt: i64 = self.conn.query_row("SELECT COALESCE(MAX(id),0)+1 FROM tasks", [], |r| r.get(0))?;
         if deps.contains(&nxt) {
             return Ok((None, format!("a task cannot depend on itself (#{nxt})")));
         }
@@ -552,26 +457,15 @@ impl Store {
         for r in &rows {
             let id = r["id"].as_i64().unwrap_or(0);
             states.insert(id, r["state"].as_str().unwrap_or("").to_string());
-            let d: Vec<i64> = serde_json::from_str::<Vec<i64>>(r["deps"].as_str().unwrap_or("[]"))
-                .unwrap_or_default();
+            let d: Vec<i64> = serde_json::from_str::<Vec<i64>>(r["deps"].as_str().unwrap_or("[]")).unwrap_or_default();
             graph.insert(id, d);
         }
-        let missing: Vec<i64> = deps
-            .iter()
-            .filter(|d| !states.contains_key(d))
-            .copied()
-            .collect();
+        let missing: Vec<i64> = deps.iter().filter(|d| !states.contains_key(d)).copied().collect();
         if !missing.is_empty() {
             return Ok((None, format!("unknown dependency id(s): {missing:?}")));
         }
-        if let Some(d) = deps
-            .iter()
-            .find(|d| states.get(d).map(|s| s == "blocked").unwrap_or(false))
-        {
-            return Ok((
-                None,
-                format!("dependency #{d} is blocked; requeue it before depending on it"),
-            ));
+        if let Some(d) = deps.iter().find(|d| states.get(d).map(|s| s == "blocked").unwrap_or(false)) {
+            return Ok((None, format!("dependency #{d} is blocked; requeue it before depending on it")));
         }
         graph.insert(nxt, deps.clone());
         // DFS for cycles exactly like the Python (iterative to keep recursion off the stack).
@@ -602,10 +496,7 @@ impl Store {
     }
 
     pub fn insert_note(&self, ts: f64, author: &str, text: &str) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "INSERT INTO notes(ts, author, text) VALUES (?,?,?)",
-            params![ts, author, text],
-        )?;
+        self.conn.execute("INSERT INTO notes(ts, author, text) VALUES (?,?,?)", params![ts, author, text])?;
         Ok(())
     }
 
@@ -626,14 +517,9 @@ impl Store {
     }
 
     pub fn insert_invite(&self, code: &str, note: &str, ts: f64) -> rusqlite::Result<bool> {
-        match self.conn.execute(
-            "INSERT INTO invites(code, note, created) VALUES (?,?,?)",
-            params![code, note, ts],
-        ) {
+        match self.conn.execute("INSERT INTO invites(code, note, created) VALUES (?,?,?)", params![code, note, ts]) {
             Ok(_) => Ok(true),
-            Err(rusqlite::Error::SqliteFailure(e, _))
-                if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-            {
+            Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
                 Ok(false)
             }
             Err(e) => Err(e),
@@ -641,18 +527,13 @@ impl Store {
     }
 
     pub fn find_invite(&self, code: &str) -> Option<Json> {
-        query_rows(
-            &self.conn,
-            "SELECT * FROM invites WHERE code=? AND revoked=0",
-            &[&code],
-        )
-        .ok()
-        .and_then(|mut v| v.drain(..).next())
+        query_rows(&self.conn, "SELECT * FROM invites WHERE code=? AND revoked=0", &[&code])
+            .ok()
+            .and_then(|mut v| v.drain(..).next())
     }
 
     pub fn bump_invite_uses(&self, code: &str) -> rusqlite::Result<()> {
-        self.conn
-            .execute("UPDATE invites SET uses=uses+1 WHERE code=?", params![code])?;
+        self.conn.execute("UPDATE invites SET uses=uses+1 WHERE code=?", params![code])?;
         Ok(())
     }
 
@@ -672,16 +553,13 @@ impl Store {
     }
 
     pub fn set_brief_file(&self, bid: i64, file: &str) -> rusqlite::Result<()> {
-        self.conn
-            .execute("UPDATE brief SET file=? WHERE id=?", params![file, bid])?;
+        self.conn.execute("UPDATE brief SET file=? WHERE id=?", params![file, bid])?;
         Ok(())
     }
 
     pub fn brief_file(&self, bid: i64) -> Option<String> {
         self.conn
-            .query_row("SELECT file FROM brief WHERE id=?", params![bid], |r| {
-                r.get::<_, Option<String>>(0)
-            })
+            .query_row("SELECT file FROM brief WHERE id=?", params![bid], |r| r.get::<_, Option<String>>(0))
             .unwrap_or(None)
     }
 
@@ -690,12 +568,8 @@ impl Store {
     }
 
     pub fn brief_snapshot(&self) -> Vec<Json> {
-        let rows = query_rows(
-            &self.conn,
-            "SELECT id, ts, author, kind, body, file FROM brief ORDER BY id",
-            &[],
-        )
-        .unwrap_or_default();
+        let rows = query_rows(&self.conn, "SELECT id, ts, author, kind, body, file FROM brief ORDER BY id", &[])
+            .unwrap_or_default();
         rows.into_iter()
             .map(|mut b| {
                 let has = b["file"].as_str().map(|s| !s.is_empty()).unwrap_or(false);
@@ -709,26 +583,17 @@ impl Store {
     }
 
     pub fn insert_idea(&self, ts: f64, author: &str, text: &str) -> rusqlite::Result<i64> {
-        self.conn.execute(
-            "INSERT INTO ideas(ts, author, text) VALUES (?,?,?)",
-            params![ts, author, text],
-        )?;
+        self.conn.execute("INSERT INTO ideas(ts, author, text) VALUES (?,?,?)", params![ts, author, text])?;
         Ok(self.conn.last_insert_rowid())
     }
 
     pub fn pending_ideas(&self) -> Vec<Json> {
-        query_rows(
-            &self.conn,
-            "SELECT id, author, text FROM ideas WHERE state='pending' ORDER BY id",
-            &[],
-        )
-        .unwrap_or_default()
+        query_rows(&self.conn, "SELECT id, author, text FROM ideas WHERE state='pending' ORDER BY id", &[])
+            .unwrap_or_default()
     }
 
     pub fn idea_row(&self, id: i64) -> Option<Json> {
-        query_rows(&self.conn, "SELECT * FROM ideas WHERE id=?", &[&id])
-            .ok()
-            .and_then(|mut v| v.drain(..).next())
+        query_rows(&self.conn, "SELECT * FROM ideas WHERE id=?", &[&id]).ok().and_then(|mut v| v.drain(..).next())
     }
 
     pub fn ideas_snapshot(&self) -> Vec<Json> {
@@ -758,16 +623,9 @@ impl Store {
 
     pub fn task_state_counts(&self) -> std::collections::HashMap<String, i64> {
         let mut out = std::collections::HashMap::new();
-        if let Ok(rows) = query_rows(
-            &self.conn,
-            "SELECT state, COUNT(*) AS c FROM tasks GROUP BY state",
-            &[],
-        ) {
+        if let Ok(rows) = query_rows(&self.conn, "SELECT state, COUNT(*) AS c FROM tasks GROUP BY state", &[]) {
             for r in rows {
-                out.insert(
-                    r["state"].as_str().unwrap_or("").to_string(),
-                    r["c"].as_i64().unwrap_or(0),
-                );
+                out.insert(r["state"].as_str().unwrap_or("").to_string(), r["c"].as_i64().unwrap_or(0));
             }
         }
         out
@@ -810,20 +668,12 @@ impl Store {
     pub fn task_ids_and_titles(&self) -> Vec<(i64, String)> {
         self.tasks_list()
             .iter()
-            .map(|r| {
-                (
-                    r["id"].as_i64().unwrap_or(0),
-                    r["title"].as_str().unwrap_or("").to_string(),
-                )
-            })
+            .map(|r| (r["id"].as_i64().unwrap_or(0), r["title"].as_str().unwrap_or("").to_string()))
             .collect()
     }
 
     pub fn existing_titles(&self) -> std::collections::HashSet<String> {
-        self.tasks_list()
-            .iter()
-            .filter_map(|r| r["title"].as_str().map(|s| s.to_string()))
-            .collect()
+        self.tasks_list().iter().filter_map(|r| r["title"].as_str().map(|s| s.to_string())).collect()
     }
 }
 

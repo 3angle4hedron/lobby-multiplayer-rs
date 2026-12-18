@@ -20,3 +20,16 @@ First Rust rebuild of `lobby-multiplayer` (Python `lobby.py` @ `7189fbc`).
   gate-side patch enforcement, fencing across lease expiry, deps validation, host-writes-only +
   verify-only gate, planner through the validator, brain verdicts + auto done gate + resume,
   bundle fallback + patch submit.
+- Parity audit fixes: chunked SSE flushed per chunk (tiny_http's buffered Response stalled the
+  stream); empty base64 brief images rejected with the Python message; numeric-string ids
+  accepted on claim/heartbeat/submit/fail/requeue/deps/priority and brain idea ids; `PLAN_LOCK`
+  held through `apply_plan`; heartbeat bot id trimmed; `room --last 0` matches Python; worker
+  heartbeat keeper stops on every failure path.
+- 9 integration tests now: the 8 above plus HTTP parity edges (image validation/snapshot,
+  ` host` refusal, numeric-string ids, `room --last 0`, chunked SSE initial comment).
+- Repository layout: `ARCHITECTURE.md`, `CONTRIBUTING.md`, `docs/` (API, parity, operations),
+  `tests/README.md`, categorized skill at `skills/productivity/lobby-multiplayer-rs/SKILL.md`,
+  `install.ps1`, CI running fmt/clippy/tests/rustdoc/release build/shell syntax/demo, release
+  workflow tag-gated to the Cargo version with `SHA256SUMS.txt`, weekly `cargo audit` workflow.
+- One `.py` file remains: `golden/gen_tasks_vectors.py`, the reference-only golden-vector
+  generator (not part of the product).

@@ -107,14 +107,8 @@ impl App {
         if !self.cfg.auto_mode {
             return json!({"mode": false});
         }
-        let used: i64 = self
-            .meta_get("auto_rounds_used")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
-        let bonus: i64 = self
-            .meta_get("auto_rounds_bonus")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+        let used: i64 = self.meta_get("auto_rounds_used").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let bonus: i64 = self.meta_get("auto_rounds_bonus").and_then(|s| s.parse().ok()).unwrap_or(0);
         json!({
             "mode": true,
             "state": self.meta_get("auto_state").filter(|s| !s.is_empty()).unwrap_or_else(|| "running".into()),
@@ -127,14 +121,10 @@ impl App {
     pub fn reap_expired(&self, ts: f64) {
         let events = {
             let st = self.store.lock().unwrap();
-            st.reap_expired(ts, self.cfg.max_attempts)
-                .unwrap_or_default()
+            st.reap_expired(ts, self.cfg.max_attempts).unwrap_or_default()
         };
         for e in events {
-            self.emit(
-                e["kind"].as_str().unwrap_or("task.reaped"),
-                e["data"].clone(),
-            );
+            self.emit(e["kind"].as_str().unwrap_or("task.reaped"), e["data"].clone());
         }
     }
 
@@ -142,14 +132,10 @@ impl App {
         let ts = now();
         let (task, events) = {
             let st = self.store.lock().unwrap();
-            st.claim_task(bot, ts, self.cfg.lease, self.cfg.max_attempts)
-                .unwrap_or((None, Vec::new()))
+            st.claim_task(bot, ts, self.cfg.lease, self.cfg.max_attempts).unwrap_or((None, Vec::new()))
         };
         for e in events {
-            self.emit(
-                e["kind"].as_str().unwrap_or("task.claimed"),
-                e["data"].clone(),
-            );
+            self.emit(e["kind"].as_str().unwrap_or("task.claimed"), e["data"].clone());
         }
         task
     }
@@ -158,14 +144,10 @@ impl App {
         let ts = now();
         let ev = {
             let st = self.store.lock().unwrap();
-            st.reject_task(tid, bot, reason, ts, self.cfg.max_attempts)
-                .unwrap_or(None)
+            st.reject_task(tid, bot, reason, ts, self.cfg.max_attempts).unwrap_or(None)
         };
         if let Some(e) = ev {
-            self.emit(
-                e["kind"].as_str().unwrap_or("task.rejected"),
-                e["data"].clone(),
-            );
+            self.emit(e["kind"].as_str().unwrap_or("task.rejected"), e["data"].clone());
         }
     }
 
@@ -186,16 +168,14 @@ impl App {
         };
         match res {
             Ok((Some(tid), err)) => {
-                let stored = {
-                    let st = self.store.lock().unwrap();
-                    st.get_task(tid)
-                        .map(|t| (t["title"].clone(), t["touches"].clone(), t["deps"].clone()))
-                        .unwrap_or((json!(title), json!(["*"]), json!([])))
-                };
-                self.emit(
-                    "task.created",
-                    json!({"id": tid, "title": stored.0, "touches": stored.1, "deps": stored.2}),
-                );
+                let stored =
+                    {
+                        let st = self.store.lock().unwrap();
+                        st.get_task(tid)
+                            .map(|t| (t["title"].clone(), t["touches"].clone(), t["deps"].clone()))
+                            .unwrap_or((json!(title), json!(["*"]), json!([])))
+                    };
+                self.emit("task.created", json!({"id": tid, "title": stored.0, "touches": stored.1, "deps": stored.2}));
                 (Some(tid), err)
             }
             Ok((None, err)) => (None, err),
@@ -240,9 +220,7 @@ impl App {
             return None;
         }
         if !self.cfg.host_token.is_empty() && t == self.cfg.host_token {
-            return Some(
-                json!({"token": self.cfg.host_token, "name": "host", "joined": 0, "role": "host"}),
-            );
+            return Some(json!({"token": self.cfg.host_token, "name": "host", "joined": 0, "role": "host"}));
         }
         self.store.lock().unwrap().member_row(t)
     }
@@ -252,27 +230,19 @@ impl App {
         let ts = now();
         {
             let st = self.store.lock().unwrap();
-            let _ = st.conn.execute(
-                "UPDATE tasks SET state='merged', updated=?, last_error=NULL WHERE id=?",
-                params![ts, tid],
-            );
+            let _ = st
+                .conn
+                .execute("UPDATE tasks SET state='merged', updated=?, last_error=NULL WHERE id=?", params![ts, tid]);
         }
         let title = {
             let st = self.store.lock().unwrap();
-            st.get_task(tid)
-                .map(|t| t["title"].as_str().unwrap_or("").to_string())
-                .unwrap_or_default()
+            st.get_task(tid).map(|t| t["title"].as_str().unwrap_or("").to_string()).unwrap_or_default()
         };
         let claimant = {
             let st = self.store.lock().unwrap();
-            st.get_task(tid)
-                .and_then(|t| t["claimant"].as_str().map(|s| s.to_string()))
-                .unwrap_or_default()
+            st.get_task(tid).and_then(|t| t["claimant"].as_str().map(|s| s.to_string())).unwrap_or_default()
         };
-        self.emit(
-            "task.merged",
-            json!({"id": tid, "title": title, "bot": claimant, "note": truncate(note, 200)}),
-        );
+        self.emit("task.merged", json!({"id": tid, "title": title, "bot": claimant, "note": truncate(note, 200)}));
     }
 
     pub fn submit_task(&self, tid: i64, branch: &str, summary: &str, patch: Option<&str>) -> bool {
@@ -283,14 +253,7 @@ impl App {
             .execute(
                 "UPDATE tasks SET state='submitted', branch=?, note=?, patch=?, updated=?,
                         lease_until=? WHERE id=?",
-                params![
-                    branch,
-                    truncate(summary, 1000),
-                    patch,
-                    ts,
-                    ts + self.cfg.lease,
-                    tid
-                ],
+                params![branch, truncate(summary, 1000), patch, ts, ts + self.cfg.lease, tid],
             )
             .unwrap_or(0);
         drop(st);
@@ -300,17 +263,9 @@ impl App {
     pub fn last_submitted(&self) -> Option<Json> {
         let rows = {
             let st = self.store.lock().unwrap();
-            let mut stmt = st
-                .conn
-                .prepare(
-                    "SELECT id FROM tasks WHERE state='submitted' ORDER BY updated, id LIMIT 1",
-                )
-                .ok()?;
-            let ids: Vec<i64> = stmt
-                .query_map([], |r| r.get::<_, i64>(0))
-                .ok()?
-                .filter_map(|x| x.ok())
-                .collect();
+            let mut stmt =
+                st.conn.prepare("SELECT id FROM tasks WHERE state='submitted' ORDER BY updated, id LIMIT 1").ok()?;
+            let ids: Vec<i64> = stmt.query_map([], |r| r.get::<_, i64>(0)).ok()?.filter_map(|x| x.ok()).collect();
             let mut out = None;
             if let Some(id) = ids.into_iter().next() {
                 out = st.get_task(id);

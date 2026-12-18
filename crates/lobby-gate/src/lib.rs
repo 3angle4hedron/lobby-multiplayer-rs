@@ -24,21 +24,13 @@ pub fn git(args: &[&str], cwd: &Path) -> Out {
     let owned: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     match run_program("git", &owned, cwd, None, &[], 180, true) {
         Ok(o) => o,
-        Err(e) => Out {
-            code: 127,
-            stdout: String::new(),
-            stderr: e.to_string(),
-            timed_out: false,
-        },
+        Err(e) => Out { code: 127, stdout: String::new(), stderr: e.to_string(), timed_out: false },
     }
 }
 
 pub fn scratch_dir(prefix: &str) -> PathBuf {
-    let mut p = std::env::temp_dir().join(format!(
-        "{prefix}{}-{}",
-        std::process::id(),
-        lobby_core::store::random_hex(4)
-    ));
+    let mut p =
+        std::env::temp_dir().join(format!("{prefix}{}-{}", std::process::id(), lobby_core::store::random_hex(4)));
     let _ = std::fs::create_dir_all(&p);
     p = p.canonicalize().unwrap_or(p);
     p
@@ -123,10 +115,7 @@ pub fn integrate(app: &App, t: &Json) -> (bool, String) {
     let tmp = scratch_dir("lobby-verify-");
     let wt = tmp.join("wt");
     let result = integrate_inner(app, t, &repo, &tmp, &wt);
-    let _ = git(
-        &["worktree", "remove", "--force", &wt.to_string_lossy()],
-        &repo,
-    );
+    let _ = git(&["worktree", "remove", "--force", &wt.to_string_lossy()], &repo);
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
@@ -144,17 +133,11 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
         // current origin main here, on the host that does have push rights.
         let f = git(&["fetch", "origin", "main"], repo);
         if f.code != 0 {
-            return (
-                false,
-                format!("fetch main failed: {}", tail(&f.stderr, 800)),
-            );
+            return (false, format!("fetch main failed: {}", tail(&f.stderr, 800)));
         }
         let add = git(&["worktree", "add", "--detach", &wt_s, "FETCH_HEAD"], repo);
         if add.code != 0 {
-            return (
-                false,
-                format!("worktree add failed: {}", tail(&add.stderr, 800)),
-            );
+            return (false, format!("worktree add failed: {}", tail(&add.stderr, 800)));
         }
         let base = git(&["rev-parse", "HEAD"], wt).stdout.trim().to_string();
         let pf = tmp.join("submission.patch");
@@ -162,26 +145,12 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
             return (false, format!("could not write patch: {e}"));
         }
         let pf_s = pf.to_string_lossy().to_string();
-        let am = git(
-            &[
-                "-c",
-                "user.name=lobby",
-                "-c",
-                "user.email=lobby@localhost",
-                "am",
-                "--3way",
-                &pf_s,
-            ],
-            wt,
-        );
+        let am = git(&["-c", "user.name=lobby", "-c", "user.email=lobby@localhost", "am", "--3way", &pf_s], wt);
         if am.code != 0 {
             let _ = git(&["am", "--abort"], wt);
             return (
                 false,
-                format!(
-                    "patch did not apply to main: {}",
-                    tail(&format!("{}{}", am.stdout, am.stderr), 1200)
-                ),
+                format!("patch did not apply to main: {}", tail(&format!("{}{}", am.stdout, am.stderr), 1200)),
             );
         }
         let changed = split_paths(&git(&["diff", "--name-only", &base, "HEAD"], wt).stdout);
@@ -191,12 +160,7 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
                 false,
                 format!(
                     "changed files outside this task's touches: {}",
-                    outside
-                        .iter()
-                        .take(12)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    outside.iter().take(12).cloned().collect::<Vec<_>>().join(", ")
                 ),
             );
         }
@@ -223,23 +187,11 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
         );
         if m.code != 0 {
             let _ = git(&["merge", "--abort"], repo);
-            return (
-                false,
-                format!(
-                    "merge failed: {}",
-                    tail(&format!("{}{}", m.stdout, m.stderr), 1200)
-                ),
-            );
+            return (false, format!("merge failed: {}", tail(&format!("{}{}", m.stdout, m.stderr), 1200)));
         }
         let push = git(&["push", "origin", "HEAD:main"], repo);
         if push.code != 0 {
-            return (
-                true,
-                format!(
-                    "merged locally but push failed: {}",
-                    tail(&push.stderr, 800)
-                ),
-            );
+            return (true, format!("merged locally but push failed: {}", tail(&push.stderr, 800)));
         }
         return (true, String::new());
     }
@@ -247,34 +199,17 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
     let branch = t["branch"].as_str().unwrap_or("").to_string();
     let f = git(&["fetch", "origin", &branch], repo);
     if f.code != 0 {
-        let l = git(
-            &[
-                "fetch",
-                "origin",
-                &format!("+refs/heads/{branch}:refs/lobby/{branch}"),
-            ],
-            repo,
-        );
+        let l = git(&["fetch", "origin", &format!("+refs/heads/{branch}:refs/lobby/{branch}")], repo);
         if l.code != 0 {
-            let msg = if !f.stderr.trim().is_empty() {
-                &f.stderr
-            } else {
-                &l.stderr
-            };
+            let msg = if !f.stderr.trim().is_empty() { &f.stderr } else { &l.stderr };
             return (false, format!("fetch failed: {}", tail(msg, 800)));
         }
     }
     let add = git(&["worktree", "add", "--detach", &wt_s, "FETCH_HEAD"], repo);
     if add.code != 0 {
-        return (
-            false,
-            format!("worktree add failed: {}", tail(&add.stderr, 800)),
-        );
+        return (false, format!("worktree add failed: {}", tail(&add.stderr, 800)));
     }
-    let base = git(&["merge-base", "FETCH_HEAD", "main"], repo)
-        .stdout
-        .trim()
-        .to_string();
+    let base = git(&["merge-base", "FETCH_HEAD", "main"], repo).stdout.trim().to_string();
     let changed = if base.is_empty() {
         Vec::new()
     } else {
@@ -286,12 +221,7 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
             false,
             format!(
                 "changed files outside this task's touches: {}",
-                outside
-                    .iter()
-                    .take(12)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                outside.iter().take(12).cloned().collect::<Vec<_>>().join(", ")
             ),
         );
     }
@@ -317,23 +247,11 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
     );
     if m.code != 0 {
         let _ = git(&["merge", "--abort"], repo);
-        return (
-            false,
-            format!(
-                "merge failed: {}",
-                tail(&format!("{}{}", m.stdout, m.stderr), 1200)
-            ),
-        );
+        return (false, format!("merge failed: {}", tail(&format!("{}{}", m.stdout, m.stderr), 1200)));
     }
     let push = git(&["push", "origin", "HEAD:main"], repo);
     if push.code != 0 {
-        return (
-            true,
-            format!(
-                "merged locally but push failed: {}",
-                tail(&push.stderr, 800)
-            ),
-        );
+        return (true, format!("merged locally but push failed: {}", tail(&push.stderr, 800)));
     }
     (true, String::new())
 }
@@ -351,10 +269,7 @@ pub fn verify_main(app: &App) -> String {
     let wt_s = wt.to_string_lossy().to_string();
     let add = git(&["worktree", "add", "--detach", &wt_s, "HEAD"], repo);
     let out = if add.code != 0 {
-        format!(
-            "could not check out main to verify: {}",
-            tail(&add.stderr, 300)
-        )
+        format!("could not check out main to verify: {}", tail(&add.stderr, 300))
     } else {
         match run_shell(&v, &wt, None, &[], app.cfg.verify_timeout) {
             Ok(p) => {
@@ -362,11 +277,7 @@ pub fn verify_main(app: &App) -> String {
                     format!("verify timed out after {}s", app.cfg.verify_timeout)
                 } else if p.code != 0 {
                     // Keep the exit code in the message: empty output must not read as a pass.
-                    format!(
-                        "verify exited {}: {}",
-                        p.code,
-                        tail(&format!("{}\n{}", p.stdout, p.stderr), 600)
-                    )
+                    format!("verify exited {}: {}", p.code, tail(&format!("{}\n{}", p.stdout, p.stderr), 600))
                 } else {
                     String::new()
                 }
@@ -385,10 +296,7 @@ pub fn agent_worktree(app: &App, prefix: &str) -> (PathBuf, PathBuf, bool) {
     let repo = app.cfg.repo.clone();
     let tmp = scratch_dir(prefix);
     let wt = tmp.join("wt");
-    let add = git(
-        &["worktree", "add", "--detach", &wt.to_string_lossy(), "HEAD"],
-        &repo,
-    );
+    let add = git(&["worktree", "add", "--detach", &wt.to_string_lossy(), "HEAD"], &repo);
     if add.code == 0 {
         (tmp, wt, true)
     } else {
@@ -398,10 +306,7 @@ pub fn agent_worktree(app: &App, prefix: &str) -> (PathBuf, PathBuf, bool) {
 
 pub fn agent_worktree_cleanup(app: &App, root: &Path, wt: &Path, had_wt: bool) {
     if had_wt {
-        let _ = git(
-            &["worktree", "remove", "--force", &wt.to_string_lossy()],
-            &app.cfg.repo,
-        );
+        let _ = git(&["worktree", "remove", "--force", &wt.to_string_lossy()], &app.cfg.repo);
     }
     let _ = std::fs::remove_dir_all(root);
 }

@@ -76,10 +76,7 @@ enum Tok {
     Star,
     Any,
     Lit(char),
-    Class {
-        neg: bool,
-        ranges: Vec<(char, char)>,
-    },
+    Class { neg: bool, ranges: Vec<(char, char)> },
 }
 
 fn compile(pat: &str) -> Vec<Tok> {
@@ -233,9 +230,7 @@ const JUNK_SUFFIX: &[&str] = &[".pyc", ".pyo", ".class", "/.ds_store"];
 pub fn is_junk(path: &str) -> bool {
     let lower = path.replace('\\', "/").to_lowercase();
     let p = format!("/{}", lower.trim_start_matches('/'));
-    if p.split('/')
-        .any(|part| JUNK_DIRS.contains(&part) || part.ends_with(".egg-info"))
-    {
+    if p.split('/').any(|part| JUNK_DIRS.contains(&part) || part.ends_with(".egg-info")) {
         return true;
     }
     JUNK_SUFFIX.iter().any(|s| p.ends_with(s))
@@ -245,18 +240,12 @@ pub fn is_junk(path: &str) -> bool {
 pub fn touches_cover(touches: &[String], paths: &[String]) -> Vec<String> {
     let star = ["*".to_string()];
     let t: &[String] = if touches.is_empty() { &star } else { touches };
-    paths
-        .iter()
-        .filter(|p| !is_junk(p) && !t.iter().any(|x| touches_overlap(p, x)))
-        .cloned()
-        .collect()
+    paths.iter().filter(|p| !is_junk(p) && !t.iter().any(|x| touches_overlap(p, x))).cloned().collect()
 }
 
 /// True when any entry of `touches_a` overlaps any entry of `touches_b`.
 pub fn task_conflicts(touches_a: &[String], touches_b: &[String]) -> bool {
-    touches_a
-        .iter()
-        .any(|x| touches_b.iter().any(|y| touches_overlap(x, y)))
+    touches_a.iter().any(|x| touches_b.iter().any(|y| touches_overlap(x, y)))
 }
 
 #[cfg(test)]

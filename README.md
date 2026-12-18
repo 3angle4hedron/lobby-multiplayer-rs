@@ -20,7 +20,9 @@ the same; the binary serves itself at `/lobby` so a joiner downloads the host's 
 
 With Rust (cargo) it builds from this checkout; otherwise it downloads the release binary for
 this version and checks it against `SHA256SUMS`. The binary goes to `~/.local/bin/lobby` and the
-agent skill to `~/.agents/skills/lobby-multiplayer-rs/`.
+agent skill to `~/.agents/skills/productivity/lobby-multiplayer-rs/` (`PREFIX` and `SKILLS_DIR`
+override the destinations). On Windows, `install.ps1` builds from source with cargo; there is
+no Windows prebuilt binary yet.
 
 Or build it yourself:
 
@@ -28,6 +30,9 @@ Or build it yourself:
 cargo build --release --locked
 install -m 755 target/release/lobby ~/.local/bin/lobby
 ```
+
+Supported today: Linux x86_64 with `sh`, `git`, `curl` for the prebuilt path; macOS and other
+Unix hosts with Rust build from source. The integration suite has not been run on Windows.
 
 ## Host a lobby
 
@@ -125,17 +130,33 @@ lobby status     --lobby URL
 Parity is the spec: `golden/tasks_vectors.json` was captured from the Python `lobby.py` by
 `golden/gen_tasks_vectors.py`, and `crates/lobby-cli/tests/lobby_it.rs` runs the scenarios from
 `attack_lock.py` against the real binary (drain, touches, fencing, deps, roles, plan, brain,
-bundle). The Python generator exists only to refresh the vectors — the product has no Python.
+bundle, HTTP edges). The Python generator is the only `.py` file in the repo — a reference-only
+tool for refreshing vectors; the product has no Python runtime.
+
+## Docs and project files
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — crates, threads, storage, request flow.
+- [docs/API.md](docs/API.md) — CLI flags, HTTP routes, event kinds, DB schema.
+- [docs/PARITY.md](docs/PARITY.md) — Python mapping, deliberate differences, fixed gaps.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md) — hosting, public-link checklist, recovery.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — local gates, parity rules, PR style.
+- [SECURITY.md](SECURITY.md) — reporting and in-scope surface.
+- [CHANGELOG.md](CHANGELOG.md) — release notes.
 
 ## Tests
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --workspace --locked
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items
+LOBBY_BIN=target/release/lobby sh examples/demo.sh
 ```
 
-17 tests: 6 golden-vector parity, 3 unit, 8 integration scenarios.
+18 tests: 6 golden-vector parity, 3 unit, 9 integration scenarios. CI
+(`.github/workflows/ci.yml`) runs the same gates; releases tag `v<version>` matching
+`Cargo.toml` and publish the binary plus `SHA256SUMS.txt`; `audit.yml` runs `cargo audit`
+weekly.
 
 ## License
 

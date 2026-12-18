@@ -14,11 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(
-    name = "lobby",
-    version,
-    about = "multiplayer build lobby for Hermes bots"
-)]
+#[command(name = "lobby", version, about = "multiplayer build lobby for Hermes bots")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -355,30 +351,19 @@ fn cmd_up(a: UpArgs) -> i32 {
         }
     };
     if !repo.join(".git").exists() {
-        eprintln!(
-            "lobby: {} is not a git working tree (--repo must be your checkout)",
-            repo.display()
-        );
+        eprintln!("lobby: {} is not a git working tree (--repo must be your checkout)", repo.display());
         return 2;
     }
-    let dirty = git(
-        &["-C", &repo.to_string_lossy(), "status", "--porcelain"],
-        &repo,
-    );
+    let dirty = git(&["-C", &repo.to_string_lossy(), "status", "--porcelain"], &repo);
     let dirty_s = dirty.stdout.trim().to_string();
     if !dirty_s.is_empty() {
-        eprintln!(
-            "lobby: server checkout has uncommitted changes; commit/stash them so main stays clean"
-        );
+        eprintln!("lobby: server checkout has uncommitted changes; commit/stash them so main stays clean");
         eprintln!("{}", dirty_s.chars().take(600).collect::<String>());
         return 2;
     }
     let mut url = a.repo_url.clone();
     if url.is_empty() {
-        let r = git(
-            &["-C", &repo.to_string_lossy(), "remote", "get-url", "origin"],
-            &repo,
-        );
+        let r = git(&["-C", &repo.to_string_lossy(), "remote", "get-url", "origin"], &repo);
         if r.code == 0 {
             url = r.stdout.trim().to_string();
         }
@@ -390,9 +375,7 @@ fn cmd_up(a: UpArgs) -> i32 {
     let state = PathBuf::from(shellexpand(&a.state.clone().unwrap_or_else(|| {
         let home = std::env::var("LOBBY_HOME")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| {
-                PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lobby")
-            });
+            .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".lobby"));
         home.join("server").to_string_lossy().to_string()
     })));
     if let Err(e) = std::fs::create_dir_all(&state) {
@@ -441,21 +424,14 @@ fn cmd_up(a: UpArgs) -> i32 {
             .prepare("PRAGMA table_info(tasks)")
             .ok()
             .and_then(|mut s| {
-                s.query_map([], |r| r.get::<_, String>(1))
-                    .ok()
-                    .map(|it| it.filter_map(|x| x.ok()).collect())
+                s.query_map([], |r| r.get::<_, String>(1)).ok().map(|it| it.filter_map(|x| x.ok()).collect())
             })
             .unwrap_or_default();
         if !cols.iter().any(|c| c == "patch") {
-            let _ = st
-                .conn
-                .execute("ALTER TABLE tasks ADD COLUMN patch TEXT", []);
+            let _ = st.conn.execute("ALTER TABLE tasks ADD COLUMN patch TEXT", []);
         }
         if !cols.iter().any(|c| c == "claim_seq") {
-            let _ = st.conn.execute(
-                "ALTER TABLE tasks ADD COLUMN claim_seq INTEGER DEFAULT 0",
-                [],
-            );
+            let _ = st.conn.execute("ALTER TABLE tasks ADD COLUMN claim_seq INTEGER DEFAULT 0", []);
         }
     }
     let existing_token = {
@@ -477,19 +453,10 @@ fn cmd_up(a: UpArgs) -> i32 {
 
     {
         let st = app.store.lock().unwrap();
-        let _ = st.upsert_lobby(
-            &app.cfg.name,
-            Some(&app.cfg.goal),
-            &repo.to_string_lossy(),
-            &url,
-            &verify,
-            app.cfg.lease,
-        );
+        let _ =
+            st.upsert_lobby(&app.cfg.name, Some(&app.cfg.goal), &repo.to_string_lossy(), &url, &verify, app.cfg.lease);
     }
-    app.emit(
-        "lobby.opened",
-        json!({"name": app.cfg.name, "goal": app.cfg.goal}),
-    );
+    app.emit("lobby.opened", json!({"name": app.cfg.name, "goal": app.cfg.goal}));
 
     if !verify.is_empty() {
         let seed_err = verify_main(&app);
@@ -549,16 +516,8 @@ fn cmd_up(a: UpArgs) -> i32 {
     println!(
         "[lobby] host code: {}  host-only writes: {}  gate: {}",
         token_path.display(),
-        if app.cfg.host_writes_only {
-            "ON"
-        } else {
-            "off"
-        },
-        if app.cfg.gate_verify_only {
-            "verify only"
-        } else {
-            "task accept + verify"
-        }
+        if app.cfg.host_writes_only { "ON" } else { "off" },
+        if app.cfg.gate_verify_only { "verify only" } else { "task accept + verify" }
     );
     println!("[lobby] repo {} (origin {url})", app.cfg.repo.display());
     println!(
@@ -581,25 +540,14 @@ fn cmd_up(a: UpArgs) -> i32 {
 
 fn shellexpand(p: &str) -> String {
     if let Some(rest) = p.strip_prefix("~/") {
-        format!(
-            "{}/{}",
-            std::env::var("HOME").unwrap_or_else(|_| ".".into()),
-            rest
-        )
+        format!("{}/{}", std::env::var("HOME").unwrap_or_else(|_| ".".into()), rest)
     } else {
         p.to_string()
     }
 }
 
 fn cmd_join(a: &JoinArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lobby,
-        "POST",
-        "/api/join",
-        None,
-        Some(&json!({"name": a.name})),
-        30,
-    );
+    let (st, r) = client::req(&a.lobby, "POST", "/api/join", None, Some(&json!({"name": a.name})), 30);
     if st != 200 {
         eprintln!("join failed: {}", client::err_text(&r));
         return 1;
@@ -623,29 +571,13 @@ fn cmd_task(a: &TaskArgs) -> i32 {
     } else if !a.spec_file.is_empty() {
         spec = std::fs::read_to_string(&a.spec_file).unwrap_or_default();
     }
-    let touches: Vec<String> = a
-        .touches
-        .split(',')
-        .map(|x| x.trim().to_string())
-        .filter(|x| !x.is_empty())
-        .collect();
-    let deps: Vec<i64> = a
-        .deps
-        .split(',')
-        .filter_map(|x| x.trim().parse::<i64>().ok())
-        .collect();
+    let touches: Vec<String> = a.touches.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
+    let deps: Vec<i64> = a.deps.split(',').filter_map(|x| x.trim().parse::<i64>().ok()).collect();
     let body = json!({
         "title": a.title, "spec": spec, "touches": touches, "accept": a.accept,
         "deps": deps, "priority": a.priority
     });
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/task",
-        Some(&a.lt.token),
-        Some(&body),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/task", Some(&a.lt.token), Some(&body), 30);
     if st != 200 {
         eprintln!("add task failed: {}", client::err_text(&r));
         return 1;
@@ -655,19 +587,8 @@ fn cmd_task(a: &TaskArgs) -> i32 {
 }
 
 fn cmd_plan(a: &GoalArgs) -> i32 {
-    let body = if a.goal.is_empty() {
-        json!({})
-    } else {
-        json!({"goal": a.goal})
-    };
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/plan",
-        Some(&a.lt.token),
-        Some(&body),
-        900,
-    );
+    let body = if a.goal.is_empty() { json!({}) } else { json!({"goal": a.goal}) };
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/plan", Some(&a.lt.token), Some(&body), 900);
     if st != 200 {
         eprintln!("plan failed: {}", client::err_text(&r));
         return 1;
@@ -681,11 +602,7 @@ fn cmd_plan(a: &GoalArgs) -> i32 {
             t["title"].as_str().unwrap_or(""),
             t["touches"]
                 .as_array()
-                .map(|a| a
-                    .iter()
-                    .filter_map(|x| x.as_str())
-                    .collect::<Vec<_>>()
-                    .join(","))
+                .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
                 .unwrap_or_default()
         );
     }
@@ -697,14 +614,7 @@ fn cmd_plan(a: &GoalArgs) -> i32 {
 }
 
 fn cmd_note(a: &NoteArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/note",
-        Some(&a.lt.token),
-        Some(&json!({"text": a.text})),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/note", Some(&a.lt.token), Some(&json!({"text": a.text})), 30);
     if st != 200 {
         eprintln!("note failed: {}", client::err_text(&r));
         return 1;
@@ -713,23 +623,12 @@ fn cmd_note(a: &NoteArgs) -> i32 {
 }
 
 fn cmd_say(a: &SayArgs) -> i32 {
-    let text = if a.text == "-" {
-        read_stdin()
-    } else {
-        a.text.clone()
-    };
+    let text = if a.text == "-" { read_stdin() } else { a.text.clone() };
     let mut body = json!({"text": text});
     if !a.bot.is_empty() {
         body["bot"] = json!(a.bot);
     }
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/note",
-        Some(&a.lt.token),
-        Some(&body),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/note", Some(&a.lt.token), Some(&body), 30);
     if st != 200 {
         eprintln!("say failed: {}", client::err_text(&r));
         return 1;
@@ -744,26 +643,24 @@ fn cmd_room(a: &RoomArgs) -> i32 {
         return 1;
     }
     let notes = s.unwrap()["notes"].as_array().cloned().unwrap_or_default();
-    let skip = notes.len().saturating_sub(a.last.max(0) as usize);
+    // Python slices `notes[-last:]`: last=0 yields every note, a negative value skips the
+    // first abs(last) notes. Keep the same behaviour.
+    let skip = if a.last == 0 {
+        0
+    } else if a.last > 0 {
+        notes.len().saturating_sub(a.last as usize)
+    } else {
+        notes.len().min(a.last.unsigned_abs() as usize)
+    };
     for n in &notes[skip..] {
-        println!(
-            "{}: {}",
-            n["author"].as_str().unwrap_or("?"),
-            n["text"].as_str().unwrap_or("")
-        );
+        println!("{}: {}", n["author"].as_str().unwrap_or("?"), n["text"].as_str().unwrap_or(""));
     }
     0
 }
 
 fn cmd_requeue(a: &RequeueArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/requeue",
-        Some(&a.lt.token),
-        Some(&json!({"task": a.task})),
-        30,
-    );
+    let (st, r) =
+        client::req(&a.lt.lobby, "POST", "/api/requeue", Some(&a.lt.token), Some(&json!({"task": a.task})), 30);
     if st != 200 {
         eprintln!("requeue failed: {}", client::err_text(&r));
         return 1;
@@ -773,14 +670,8 @@ fn cmd_requeue(a: &RequeueArgs) -> i32 {
 }
 
 fn cmd_invite(a: &InviteArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/invite",
-        Some(&a.lt.token),
-        Some(&json!({"note": a.note})),
-        30,
-    );
+    let (st, r) =
+        client::req(&a.lt.lobby, "POST", "/api/invite", Some(&a.lt.token), Some(&json!({"note": a.note})), 30);
     if st != 200 {
         eprintln!("invite failed: {}", client::err_text(&r));
         return 1;
@@ -802,11 +693,7 @@ fn cmd_brief(a: &BriefArgs) -> i32 {
                 return 1;
             }
         };
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("png")
-            .to_lowercase();
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_lowercase();
         let mime = match ext.as_str() {
             "jpg" | "jpeg" => "image/jpeg",
             "gif" => "image/gif",
@@ -827,24 +714,13 @@ fn cmd_brief(a: &BriefArgs) -> i32 {
         }
         json!({"kind": if a.link { "link" } else { "text" }, "body": text})
     };
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/brief",
-        Some(&a.lt.token),
-        Some(&body),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/brief", Some(&a.lt.token), Some(&body), 30);
     if st != 200 {
         eprintln!("brief failed: {}", client::err_text(&r));
         return 1;
     }
     let r = r.unwrap_or(Json::Null);
-    println!(
-        "brief item #{} added ({})",
-        r["id"],
-        r["kind"].as_str().unwrap_or("")
-    );
+    println!("brief item #{} added ({})", r["id"], r["kind"].as_str().unwrap_or(""));
     0
 }
 
@@ -853,34 +729,17 @@ fn cmd_idea(a: &IdeaArgs) -> i32 {
     if text == "-" {
         text = read_stdin();
     }
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/idea",
-        Some(&a.lt.token),
-        Some(&json!({"text": text})),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/idea", Some(&a.lt.token), Some(&json!({"text": text})), 30);
     if st != 200 {
         eprintln!("idea failed: {}", client::err_text(&r));
         return 1;
     }
-    println!(
-        "idea #{} sent to the master brain (pending)",
-        r.unwrap_or(Json::Null)["id"]
-    );
+    println!("idea #{} sent to the master brain (pending)", r.unwrap_or(Json::Null)["id"]);
     0
 }
 
 fn cmd_brain(a: &BrainArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/brain",
-        Some(&a.lt.token),
-        Some(&json!({})),
-        620,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/brain", Some(&a.lt.token), Some(&json!({})), 620);
     if st != 200 {
         eprintln!("brain failed: {}", client::err_text(&r));
         return 1;
@@ -888,10 +747,7 @@ fn cmd_brain(a: &BrainArgs) -> i32 {
     let r = r.unwrap_or(Json::Null);
     for i in r["ideas"].as_array().cloned().unwrap_or_default() {
         let worth = i["worth"].as_bool().unwrap_or(false);
-        let task = i["task"]
-            .as_i64()
-            .map(|t| format!(" → task #{t}"))
-            .unwrap_or_default();
+        let task = i["task"].as_i64().map(|t| format!(" → task #{t}")).unwrap_or_default();
         println!(
             "idea #{}: {} — {}{}",
             i["id"],
@@ -901,11 +757,7 @@ fn cmd_brain(a: &BrainArgs) -> i32 {
         );
     }
     for t in r["tasks"].as_array().cloned().unwrap_or_default() {
-        println!(
-            "brain added task #{}: {}",
-            t["id"],
-            t["title"].as_str().unwrap_or("")
-        );
+        println!("brain added task #{}: {}", t["id"], t["title"].as_str().unwrap_or(""));
     }
     for e in r["errors"].as_array().cloned().unwrap_or_default() {
         println!("skipped: {}", e.as_str().unwrap_or(""));
@@ -914,14 +766,7 @@ fn cmd_brain(a: &BrainArgs) -> i32 {
 }
 
 fn cmd_auto_resume(a: &AutoResumeArgs) -> i32 {
-    let (st, r) = client::req(
-        &a.lt.lobby,
-        "POST",
-        "/api/auto/resume",
-        Some(&a.lt.token),
-        Some(&json!({})),
-        30,
-    );
+    let (st, r) = client::req(&a.lt.lobby, "POST", "/api/auto/resume", Some(&a.lt.token), Some(&json!({})), 30);
     if st != 200 {
         eprintln!("auto resume failed: {}", client::err_text(&r));
         return 1;
@@ -944,24 +789,14 @@ fn cmd_status(a: &StatusArgs) -> i32 {
     }
     let s = s.unwrap();
     let lob = &s["lobby"];
-    println!(
-        "{} — {}",
-        lob["name"].as_str().unwrap_or(""),
-        lob["goal"].as_str().unwrap_or("")
-    );
+    println!("{} — {}", lob["name"].as_str().unwrap_or(""), lob["goal"].as_str().unwrap_or(""));
     println!(
         "verify: {}   lease: {}s",
-        lob["verify"]
-            .as_str()
-            .filter(|v| !v.is_empty())
-            .unwrap_or("(none)"),
+        lob["verify"].as_str().filter(|v| !v.is_empty()).unwrap_or("(none)"),
         lob["lease_secs"]
     );
     let bots = s["bots"].as_array().cloned().unwrap_or_default();
-    let online = bots
-        .iter()
-        .filter(|b| b["online"].as_bool().unwrap_or(false))
-        .count();
+    let online = bots.iter().filter(|b| b["online"].as_bool().unwrap_or(false)).count();
     println!(
         "people: {}   bots: {}/{} online",
         s["members"].as_array().map(|a| a.len()).unwrap_or(0),
@@ -975,36 +810,15 @@ fn cmd_status(a: &StatusArgs) -> i32 {
         };
         let state = t["state"].as_str().unwrap_or("");
         let err = if (state == "open" || state == "blocked") && t["last_error"].is_string() {
-            format!(
-                "   ! {}",
-                t["last_error"]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(110)
-                    .collect::<String>()
-            )
+            format!("   ! {}", t["last_error"].as_str().unwrap_or("").chars().take(110).collect::<String>())
         } else {
             String::new()
         };
         let touches = t["touches"]
             .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            })
+            .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(","))
             .unwrap_or_default();
-        println!(
-            "  #{:<3} {:<9} [{}]{}  {}{}",
-            t["id"],
-            state,
-            touches,
-            extra,
-            t["title"].as_str().unwrap_or(""),
-            err
-        );
+        println!("  #{:<3} {:<9} [{}]{}  {}{}", t["id"], state, touches, extra, t["title"].as_str().unwrap_or(""), err);
     }
     0
 }

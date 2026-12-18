@@ -40,16 +40,11 @@ pub fn run_program(
     let mut cmd = Command::new(prog);
     cmd.args(args)
         .current_dir(cwd)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if git_env {
-        cmd.env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", "/bin/true");
+        cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_ASKPASS", "/bin/true");
     }
     for (k, v) in envs {
         cmd.env(k, v);
@@ -95,18 +90,10 @@ pub fn run_program(
             }
         }
     };
-    let code = status
-        .and_then(|s| s.code())
-        .map(|c| c as i64)
-        .unwrap_or(if timed_out { 124 } else { -1 });
+    let code = status.and_then(|s| s.code()).map(|c| c as i64).unwrap_or(if timed_out { 124 } else { -1 });
     let stdout = out_reader.join().unwrap_or_default();
     let stderr = err_reader.join().unwrap_or_default();
-    Ok(Out {
-        code,
-        stdout,
-        stderr,
-        timed_out,
-    })
+    Ok(Out { code, stdout, stderr, timed_out })
 }
 
 /// `bash -lc <cmd>` in `cwd` (how the Python runs accept / verify / exec / agent hooks).
@@ -117,13 +104,5 @@ pub fn run_shell(
     envs: &[(String, String)],
     timeout_secs: u64,
 ) -> std::io::Result<Out> {
-    run_program(
-        "bash",
-        &["-lc".to_string(), cmd.to_string()],
-        cwd,
-        stdin,
-        envs,
-        timeout_secs,
-        false,
-    )
+    run_program("bash", &["-lc".to_string(), cmd.to_string()], cwd, stdin, envs, timeout_secs, false)
 }
