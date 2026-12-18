@@ -1,0 +1,31 @@
+name: CI
+
+# Every push to main and every pull request: format, lint and run the golden-vector tests
+# (crates/lobby-core/tests/tasks_golden.rs + unit tests). No binary crate exists yet, so
+# there is no release.yml / install.sh — add them with the first bin (lobbycli).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Golden vectors present and non-empty
+        run: |
+          python3 -I -c "import json; d=json.load(open('golden/tasks_vectors.json')); assert d, 'empty golden vectors'"
+          test -s golden/tasks_vectors.json
