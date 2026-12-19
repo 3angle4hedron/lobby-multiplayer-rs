@@ -1030,10 +1030,10 @@ pub fn parse_verdict(answer: &str) -> ParsedVerdict {
     let mut verdict = None;
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim().trim_start_matches(['#', '*', ' ', '-']);
-        if trimmed.len() < 8 {
+        // `get` returns None when byte 8 is not a char boundary (a multibyte char such as an en dash).
+        let Some(check) = trimmed.get(..8) else {
             continue;
-        }
-        let check = &trimmed[..8];
+        };
         if check.eq_ignore_ascii_case("VERDICT:") {
             let rest = trimmed[8..].trim().trim_start_matches('*').trim();
             let word = rest
@@ -2504,6 +2504,16 @@ mod tests {
         let none = parse_verdict("Just an answer, no verdict.\n");
         assert_eq!(none.verdict, None);
         assert_eq!(none.final_answer, "Just an answer, no verdict.");
+    }
+
+    #[test]
+    fn parse_verdict_survives_multibyte_lines_shorter_than_prefix_bytes() {
+        // "– note – x" is 12 bytes; byte 8 falls inside the second en dash.
+        let answer = "Intro\n– note – x\n- –––– plain\nVERDICT: DONE\nGAPS: none\nNEXT: none\n";
+        let p = parse_verdict(answer);
+        assert_eq!(p.verdict, Some(VerdictKind::Done));
+        assert_eq!(p.final_answer, "Intro\n– note – x\n- –––– plain");
+        assert_eq!(parse_verdict("– – – –\n").verdict, None);
     }
 
     #[test]
