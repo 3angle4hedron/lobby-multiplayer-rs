@@ -38,8 +38,21 @@ pub fn run_program(
     git_env: bool,
 ) -> std::io::Result<Out> {
     let mut cmd = Command::new(prog);
-    cmd.args(args)
-        .current_dir(cwd)
+    // cmd.exe does not understand the `\"` escaping std applies to arguments, so hand it the
+    // command line verbatim: `/S /C "<line>"` strips exactly the outer quotes.
+    #[cfg(windows)]
+    match args {
+        [flag, line] if prog == "cmd" && flag == "/C" => {
+            use std::os::windows::process::CommandExt;
+            cmd.args(["/S", "/C"]).raw_arg(format!("\"{line}\""));
+        }
+        _ => {
+            cmd.args(args);
+        }
+    }
+    #[cfg(not(windows))]
+    cmd.args(args);
+    cmd.current_dir(cwd)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -139,4 +152,13 @@ pub fn run_shell(
     timeout_secs: u64,
 ) -> std::io::Result<Out> {
     run_program("cmd", &["/C".to_string(), cmd.to_string()], cwd, stdin, envs, timeout_secs, false)
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn run_shell_keeps_quotes() {
+        let out = super::run_shell(r#"echo "a b""#, &std::env::temp_dir(), None, &[], 30).unwrap();
+        assert_eq!(out.stdout.trim(), r#""a b""#);
+    }
 }
