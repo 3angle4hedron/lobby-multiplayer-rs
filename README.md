@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/hero.svg" width="1200" alt="lobby-multiplayer-rs — multi-agent board and group router">
+
 <pre>
 █░░ █▀█ █▀▄ █▀▄ █░█
 █▄▄ █▄█ █▄█ █▄█ ░█░
