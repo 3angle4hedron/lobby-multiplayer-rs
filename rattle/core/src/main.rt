@@ -1,0 +1,628 @@
+// Rattle build of the lobby-multiplayer pure task rules. Same `TOUCH1` wire
+// format and the same answers as the pure-Rust twin in
+// ../../crates/lobby-core/src/tasks.rs: both must answer every row of
+// ../vectors/policy-v1.tsv identically and agree on the differential sweep.
+// Rust dialect built with `rattle build --unproved`, so no proof is checked and
+// no functional-correctness theorem is claimed.
+//
+// The pure slice: touch-path normalisation (posix normpath + wildcard tail),
+// touch base, glob matching (`*`, `?`, `[seq]`, `[!seq]`), overlap, junk
+// filtering, uncovered-path cover and task conflict. Claims, the store, git,
+// the gate and CLI wiring stay in Rust.
+
+#![dialect(Rust)]
+
+use std::io::{self, Read, Write};
+use std::process::ExitCode;
+
+const MAX_INPUT: usize = 1 << 20;
+
+// ---------------------------------------------------------------- text helpers
+
+fn chars_of(s: &str) -> Vec<char> {
+    let mut v: Vec<char> = Vec::new();
+    for c in s.chars() {
+        v.push(c);
+    }
+    v
+}
+
+fn chars_to_string(v: &Vec<char>, from: usize, to: usize) -> String {
+    let mut out = String::new();
+    let mut i = from;
+    while i < to && i < v.len() {
+        out.push(v[i]);
+        i += 1;
+    }
+    out
+}
+
+fn is_ascii_ws(c: char) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0b' || c == '\x0c'
+}
+
+fn trim_ascii(s: &str) -> String {
+    let v = chars_of(s);
+    let mut start = 0usize;
+    let mut end = v.len();
+    while start < end && is_ascii_ws(v[start]) {
+        start += 1;
+    }
+    while end > start && is_ascii_ws(v[end - 1]) {
+        end -= 1;
+    }
+    chars_to_string(&v, start, end)
+}
+
+fn lower_ascii(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c >= 'A' && c <= 'Z' {
+            out.push(((c as u32) + 32) as u8 as char);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn replace_bs(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if c == '\\' {
+            out.push('/');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn starts_with(s: &str, pre: &str) -> bool {
+    let a = chars_of(s);
+    let b = chars_of(pre);
+    if b.len() > a.len() {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < b.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn ends_with(s: &str, suf: &str) -> bool {
+    let a = chars_of(s);
+    let b = chars_of(suf);
+    if b.len() > a.len() {
+        return false;
+    }
+    let off = a.len() - b.len();
+    let mut i = 0usize;
+    while i < b.len() {
+        if a[off + i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn split_char(s: &str, sep: char) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for c in s.chars() {
+        if c == sep {
+            out.push(cur);
+            cur = String::new();
+        } else {
+            cur.push(c);
+        }
+    }
+    out.push(cur);
+    out
+}
+
+fn split_tabs(s: &str) -> Vec<String> {
+    split_char(s, '\t')
+}
+
+fn join(v: &Vec<String>, sep: &str) -> String {
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < v.len() {
+        if i > 0 {
+            out.push_str(sep);
+        }
+        out.push_str(v[i].as_str());
+        i += 1;
+    }
+    out
+}
+
+fn trim_end_slashes(s: &str) -> String {
+    let v = chars_of(s);
+    let mut end = v.len();
+    while end > 0 && v[end - 1] == '/' {
+        end -= 1;
+    }
+    chars_to_string(&v, 0, end)
+}
+
+// ---------------------------------------------------------------- touch rules
+
+fn touch_base(p: &str) -> String {
+    let cs = chars_of(p);
+    let mut i = 0usize;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '*' || c == '?' || c == '[' {
+            return chars_to_string(&cs, 0, i);
+        }
+        i += 1;
+    }
+    String::from(p)
+}
+
+fn posix_normpath(path: &str) -> String {
+    if path.len() == 0 {
+        return String::from(".");
+    }
+    let mut initial = 0usize;
+    if starts_with(path, "/") {
+        initial = 1;
+    }
+    if starts_with(path, "//") && !starts_with(path, "///") {
+        initial = 2;
+    }
+    let parts = split_char(path, '/');
+    let mut comps: Vec<String> = Vec::new();
+    for part in &parts {
+        let comp = part.as_str();
+        if comp.len() == 0 || comp == "." {
+            continue;
+        }
+        let is_dotdot = comp == "..";
+        let mut last_is_dotdot = false;
+        if comps.len() > 0 && comps[comps.len() - 1].as_str() == ".." {
+            last_is_dotdot = true;
+        }
+        if !is_dotdot || (initial == 0 && comps.len() == 0) || last_is_dotdot {
+            comps.push(String::from(comp));
+        } else if comps.len() > 0 {
+            comps.pop();
+        }
+    }
+    let mut out = String::new();
+    let mut k = 0usize;
+    while k < initial {
+        out.push('/');
+        k += 1;
+    }
+    out.push_str(join(&comps, "/").as_str());
+    if out.len() == 0 {
+        return String::from(".");
+    }
+    out
+}
+
+fn norm_touch(p: &str) -> String {
+    let p = replace_bs(trim_ascii(p).as_str());
+    if p.len() == 0 || p == "." || p == "./" || p == "/" {
+        return String::from("*");
+    }
+    let cs = chars_of(p.as_str());
+    let mut i = 0usize;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '*' || c == '?' || c == '[' {
+            break;
+        }
+        i += 1;
+    }
+    let base = chars_to_string(&cs, 0, i);
+    let pat = chars_to_string(&cs, i, cs.len());
+    if base.len() == 0 {
+        return pat;
+    }
+    let nb_raw = posix_normpath(base.as_str());
+    let trailing = ends_with(base.as_str(), "/")
+        && nb_raw.as_str() != "/"
+        && nb_raw.as_str() != "."
+        && !ends_with(nb_raw.as_str(), "/");
+    let mut nb = nb_raw;
+    if nb.as_str() == "." {
+        nb = String::new();
+    }
+    if trailing && nb.len() > 0 {
+        nb.push('/');
+    }
+    nb.push_str(pat.as_str());
+    nb
+}
+
+// ---------------------------------------------------------------- glob
+
+struct Tok {
+    kind: u8, // 0 star, 1 any, 2 literal, 3 class
+    lit: char,
+    neg: bool,
+    los: Vec<char>,
+    his: Vec<char>,
+}
+
+fn mk_tok(kind: u8, lit: char) -> Tok {
+    Tok { kind: kind, lit: lit, neg: false, los: Vec::new(), his: Vec::new() }
+}
+
+fn compile(pat: &str) -> Vec<Tok> {
+    let cs = chars_of(pat);
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i = 0usize;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '*' {
+            if out.len() == 0 || out[out.len() - 1].kind != 0 {
+                out.push(mk_tok(0, '*'));
+            }
+            i += 1;
+        } else if c == '?' {
+            out.push(mk_tok(1, '?'));
+            i += 1;
+        } else if c == '[' {
+            let mut j = i + 1;
+            if j < cs.len() && cs[j] == '!' {
+                j += 1;
+            }
+            if j < cs.len() && cs[j] == ']' {
+                j += 1;
+            }
+            while j < cs.len() && cs[j] != ']' {
+                j += 1;
+            }
+            if j >= cs.len() {
+                out.push(mk_tok(2, '['));
+                i += 1;
+            } else {
+                let mut k = i + 1;
+                let mut neg = false;
+                if cs[k] == '!' {
+                    neg = true;
+                    k += 1;
+                }
+                let mut los: Vec<char> = Vec::new();
+                let mut his: Vec<char> = Vec::new();
+                while k < j {
+                    if k + 2 < j && cs[k + 1] == '-' {
+                        los.push(cs[k]);
+                        his.push(cs[k + 2]);
+                        k += 3;
+                    } else {
+                        los.push(cs[k]);
+                        his.push(cs[k]);
+                        k += 1;
+                    }
+                }
+                let mut t = mk_tok(3, '[');
+                t.neg = neg;
+                t.los = los;
+                t.his = his;
+                out.push(t);
+                i = j + 1;
+            }
+        } else {
+            out.push(mk_tok(2, c));
+            i += 1;
+        }
+    }
+    out
+}
+
+fn glob_match(name: &str, toks: &Vec<Tok>) -> bool {
+    let n = chars_of(name);
+    let mut ni = 0usize;
+    let mut pi = 0usize;
+    let mut has_star = false;
+    let mut sp = 0usize;
+    let mut sn = 0usize;
+    while ni < n.len() {
+        if pi < toks.len() {
+            let t = &toks[pi];
+            if t.kind == 0 {
+                has_star = true;
+                sp = pi + 1;
+                sn = ni;
+                pi += 1;
+                continue;
+            }
+            let mut matched = false;
+            if t.kind == 1 {
+                matched = true;
+            } else if t.kind == 2 {
+                matched = t.lit == n[ni];
+            } else {
+                let mut hit = false;
+                let mut k = 0usize;
+                while k < t.los.len() {
+                    if t.los[k] <= n[ni] && n[ni] <= t.his[k] {
+                        hit = true;
+                    }
+                    k += 1;
+                }
+                if t.neg {
+                    matched = !hit;
+                } else {
+                    matched = hit;
+                }
+            }
+            if matched {
+                pi += 1;
+                ni += 1;
+                continue;
+            }
+        }
+        if has_star {
+            pi = sp;
+            ni = sn + 1;
+            sn = sn + 1;
+            continue;
+        }
+        return false;
+    }
+    while pi < toks.len() && toks[pi].kind == 0 {
+        pi += 1;
+    }
+    pi == toks.len()
+}
+
+fn fnmatch(name: &str, pat: &str) -> bool {
+    glob_match(name, &compile(pat))
+}
+
+fn touches_overlap(a: &str, b: &str) -> bool {
+    let a = lower_ascii(norm_touch(a).as_str());
+    let b = lower_ascii(norm_touch(b).as_str());
+    if a.as_str() == "*" || b.as_str() == "*" {
+        return true;
+    }
+    if starts_with(a.as_str(), "/")
+        || starts_with(b.as_str(), "/")
+        || starts_with(a.as_str(), "..")
+        || starts_with(b.as_str(), "..")
+    {
+        return a == b;
+    }
+    if fnmatch(a.as_str(), b.as_str()) || fnmatch(b.as_str(), a.as_str()) {
+        return true;
+    }
+    let da = trim_end_slashes(touch_base(a.as_str()).as_str());
+    let db = trim_end_slashes(touch_base(b.as_str()).as_str());
+    if da.len() == 0 || db.len() == 0 {
+        return true;
+    }
+    if da == db {
+        return true;
+    }
+    let pa = format!("{}/", da.as_str());
+    let pb = format!("{}/", db.as_str());
+    starts_with(db.as_str(), pa.as_str()) || starts_with(da.as_str(), pb.as_str())
+}
+
+fn junk_dir(name: &str) -> bool {
+    match name {
+        "__pycache__" => true,
+        ".pytest_cache" => true,
+        ".mypy_cache" => true,
+        ".ruff_cache" => true,
+        ".git" => true,
+        "node_modules" => true,
+        ".ipynb_checkpoints" => true,
+        ".tox" => true,
+        ".eggs" => true,
+        _ => ends_with(name, ".egg-info"),
+    }
+}
+
+fn is_junk(path: &str) -> bool {
+    let lower = lower_ascii(replace_bs(path).as_str());
+    let cs = chars_of(lower.as_str());
+    let mut st = 0usize;
+    while st < cs.len() && cs[st] == '/' {
+        st += 1;
+    }
+    let t = chars_to_string(&cs, st, cs.len());
+    let p = format!("/{}", t.as_str());
+    let parts = split_char(p.as_str(), '/');
+    for part in &parts {
+        if junk_dir(part.as_str()) {
+            return true;
+        }
+    }
+    ends_with(p.as_str(), ".pyc")
+        || ends_with(p.as_str(), ".pyo")
+        || ends_with(p.as_str(), ".class")
+        || ends_with(p.as_str(), "/.ds_store")
+}
+
+fn touches_cover(touches: &Vec<String>, paths: &Vec<String>) -> Vec<String> {
+    let mut ts: Vec<String> = Vec::new();
+    if touches.len() == 0 {
+        ts.push(String::from("*"));
+    } else {
+        for t in touches {
+            ts.push(String::from(t.as_str()));
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for p in paths {
+        if !is_junk(p.as_str()) {
+            let mut hit = false;
+            for x in &ts {
+                if touches_overlap(p.as_str(), x.as_str()) {
+                    hit = true;
+                }
+            }
+            if !hit {
+                out.push(String::from(p.as_str()));
+            }
+        }
+    }
+    out
+}
+
+fn task_conflicts(a: &Vec<String>, b: &Vec<String>) -> bool {
+    for x in a {
+        for y in b {
+            if touches_overlap(x.as_str(), y.as_str()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// ---------------------------------------------------------------- wire
+
+fn parse_list(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if s.len() == 0 {
+        return out;
+    }
+    let parts = split_char(s, ',');
+    for p in &parts {
+        out.push(String::from(p.as_str()));
+    }
+    out
+}
+
+fn flag(b: bool) -> String {
+    if b {
+        String::from("1")
+    } else {
+        String::from("0")
+    }
+}
+
+fn handle(line: &str) -> String {
+    let fields = split_tabs(line);
+    if fields.len() == 0 || fields[0].as_str() != "TOUCH1" {
+        return String::from("ERR bad_header\n");
+    }
+    if fields.len() < 2 {
+        return String::from("ERR bad_command\n");
+    }
+    let cmd = fields[1].as_str();
+    if cmd == "norm" {
+        if fields.len() != 3 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!("{}\n", norm_touch(fields[2].as_str()));
+    }
+    if cmd == "base" {
+        if fields.len() != 3 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!("{}\n", touch_base(fields[2].as_str()));
+    }
+    if cmd == "normpath" {
+        if fields.len() != 3 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!("{}\n", posix_normpath(fields[2].as_str()));
+    }
+    if cmd == "match" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!(
+            "{}\n",
+            flag(fnmatch(fields[2].as_str(), fields[3].as_str())).as_str()
+        );
+    }
+    if cmd == "overlap" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!(
+            "{}\n",
+            flag(touches_overlap(fields[2].as_str(), fields[3].as_str())).as_str()
+        );
+    }
+    if cmd == "junk" {
+        if fields.len() != 3 {
+            return String::from("ERR bad_arity\n");
+        }
+        return format!("{}\n", flag(is_junk(fields[2].as_str())).as_str());
+    }
+    if cmd == "cover" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        let ts = parse_list(fields[2].as_str());
+        let ps = parse_list(fields[3].as_str());
+        let out = touches_cover(&ts, &ps);
+        return format!("{}\n", join(&out, ",").as_str());
+    }
+    if cmd == "conflict" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        let a = parse_list(fields[2].as_str());
+        let b = parse_list(fields[3].as_str());
+        return format!("{}\n", flag(task_conflicts(&a, &b)).as_str());
+    }
+    String::from("ERR bad_command\n")
+}
+
+fn respond_bytes(buf: &Vec<u8>) -> String {
+    if buf.len() > MAX_INPUT {
+        return String::from("ERR too_large\n");
+    }
+    let mut non_ascii = false;
+    let mut i = 0usize;
+    while i < buf.len() {
+        if buf[i] >= 128 {
+            non_ascii = true;
+        }
+        i += 1;
+    }
+    if non_ascii {
+        return String::from("ERR non_ascii\n");
+    }
+    let mut s = String::new();
+    let mut j = 0usize;
+    while j < buf.len() {
+        s.push(buf[j] as char);
+        j += 1;
+    }
+    match s.strip_suffix('\n') {
+        None => String::from("ERR bad_line\n"),
+        Some(body) => {
+            let mut has_nl = false;
+            for c in body.bytes() {
+                if c == 10 {
+                    has_nl = true;
+                }
+            }
+            if has_nl {
+                return String::from("ERR trailing_data\n");
+            }
+            handle(body)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- entry
+
+fn main() -> io::Result<ExitCode> {
+    let mut buf: Vec<u8> = Vec::new();
+    io::stdin().take((MAX_INPUT + 1) as u64).read_to_end(&mut buf)?;
+    let response = respond_bytes(&buf);
+    let mut out = io::stdout();
+    out.write_all(response.as_bytes())?;
+    out.flush()?;
+    Ok(ExitCode::SUCCESS)
+}

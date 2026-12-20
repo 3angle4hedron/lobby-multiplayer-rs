@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod config;
+pub mod policy;
 pub mod proc;
 pub mod profile;
 pub mod scope;

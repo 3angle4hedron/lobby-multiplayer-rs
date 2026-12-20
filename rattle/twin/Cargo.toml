@@ -1,0 +1,17 @@
+[package]
+name = "lobby-policy-twin"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+description = "Pure-Rust differential oracle for the lobby-multiplayer Rattle task-rule core"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "lobby-policy-twin"
+path = "src/main.rs"
+
+[dependencies]
+lobby-core = { path = "../../crates/lobby-core" }

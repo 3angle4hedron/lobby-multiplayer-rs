@@ -1,0 +1,163 @@
+# TOUCH1 wire vectors: request<TAB>exit<TAB>response, \t \n \\ escaped
+TOUCH1\tnorm\t\n	0	*\n
+TOUCH1\tnorm\t.\n	0	*\n
+TOUCH1\tnorm\t./\n	0	*\n
+TOUCH1\tnorm\t/\n	0	*\n
+TOUCH1\tnorm\t*\n	0	*\n
+TOUCH1\tnorm\t**\n	0	**\n
+TOUCH1\tnorm\t?\n	0	?\n
+TOUCH1\tnorm\t[a]\n	0	[a]\n
+TOUCH1\tnorm\tsrc/a.py\n	0	src/a.py\n
+TOUCH1\tnorm\t./src//a.py\n	0	src/a.py\n
+TOUCH1\tnorm\tsrc/./a.py\n	0	src/a.py\n
+TOUCH1\tnorm\tsrc/x/../a.py\n	0	src/a.py\n
+TOUCH1\tnorm\t../a.py\n	0	../a.py\n
+TOUCH1\tnorm\t/abs/path.py\n	0	/abs/path.py\n
+TOUCH1\tnorm\t//double/x\n	0	//double/x\n
+TOUCH1\tnorm\t///triple/x\n	0	/triple/x\n
+TOUCH1\tnorm\tsrc/\n	0	src/\n
+TOUCH1\tnorm\tsrc//\n	0	src/\n
+TOUCH1\tnorm\tsrc/a/\n	0	src/a/\n
+TOUCH1\tnorm\tsrc/*.py\n	0	src/*.py\n
+TOUCH1\tnorm\tsrc/**/*.rs\n	0	src/**/*.rs\n
+TOUCH1\tnorm\ta\\b\\c.py\n	0	a/b/c.py\n
+TOUCH1\tnorm\ta\\b\\*.py\n	0	a/b/*.py\n
+TOUCH1\tnorm\t src/a.py \n	0	src/a.py\n
+TOUCH1\tnorm\tsrc/./\n	0	src/\n
+TOUCH1\tnorm\tsrc/../\n	0	\n
+TOUCH1\tnorm\tsrc/x/../../a\n	0	a\n
+TOUCH1\tnorm\tsrc/.../a\n	0	src/.../a\n
+TOUCH1\tnorm\tSRC/A.PY\n	0	SRC/A.PY\n
+TOUCH1\tnorm\tdocs/my file.md\n	0	docs/my file.md\n
+TOUCH1\tnorm\tdocs/a[0-9].txt\n	0	docs/a[0-9].txt\n
+TOUCH1\tnorm\tdocs/a?b\n	0	docs/a?b\n
+TOUCH1\tnorm\tsrc/a*b/c.py\n	0	src/a*b/c.py\n
+TOUCH1\tnorm\t..\n	0	..\n
+TOUCH1\tnorm\ta/..\n	0	\n
+TOUCH1\tnorm\tx/y/z/../../w.py\n	0	x/w.py\n
+TOUCH1\tnorm\tC:/win/path.py\n	0	C:/win/path.py\n
+TOUCH1\tbase\tsrc/a.py\n	0	src/a.py\n
+TOUCH1\tbase\tsrc/*.py\n	0	src/\n
+TOUCH1\tbase\ta?b\n	0	a\n
+TOUCH1\tbase\ta[b]\n	0	a\n
+TOUCH1\tbase\tplain\n	0	plain\n
+TOUCH1\tbase\t\n	0	\n
+TOUCH1\tbase\t*.py\n	0	\n
+TOUCH1\tbase\ta*b[c]\n	0	a\n
+TOUCH1\tnormpath\t\n	0	.\n
+TOUCH1\tnormpath\t/\n	0	/\n
+TOUCH1\tnormpath\t//\n	0	//\n
+TOUCH1\tnormpath\t///\n	0	/\n
+TOUCH1\tnormpath\ta/b\n	0	a/b\n
+TOUCH1\tnormpath\ta//b/./c\n	0	a/b/c\n
+TOUCH1\tnormpath\ta/b/..\n	0	a\n
+TOUCH1\tnormpath\t../a\n	0	../a\n
+TOUCH1\tnormpath\t/../a\n	0	/a\n
+TOUCH1\tnormpath\ta/../../b\n	0	../b\n
+TOUCH1\tnormpath\t./.\n	0	.\n
+TOUCH1\tnormpath\tsrc/x/../../a\n	0	a\n
+TOUCH1\tmatch\tsrc/a.py\tsrc/*.py\n	0	1\n
+TOUCH1\tmatch\tsrc/a.py\tsrc/*.rs\n	0	0\n
+TOUCH1\tmatch\tsrc/sub/a.py\tsrc/*.py\n	0	1\n
+TOUCH1\tmatch\ta1\ta[0-9]\n	0	1\n
+TOUCH1\tmatch\tab\ta[!0-9]\n	0	1\n
+TOUCH1\tmatch\ta5\ta[!0-9]\n	0	0\n
+TOUCH1\tmatch\ta5\ta[0-9a-z]\n	0	1\n
+TOUCH1\tmatch\ta-\ta[0-9a-z]\n	0	0\n
+TOUCH1\tmatch\tabc\ta*\n	0	1\n
+TOUCH1\tmatch\tabc\ta*c\n	0	1\n
+TOUCH1\tmatch\tabc\ta?c\n	0	1\n
+TOUCH1\tmatch\tac\ta?c\n	0	0\n
+TOUCH1\tmatch\tabc\t*\n	0	1\n
+TOUCH1\tmatch\t\t*\n	0	1\n
+TOUCH1\tmatch\tabc\tabc\n	0	1\n
+TOUCH1\tmatch\ta[b\ta[b\n	0	1\n
+TOUCH1\tmatch\ta[\ta[\n	0	1\n
+TOUCH1\tmatch\ta]\ta]\n	0	1\n
+TOUCH1\tmatch\tA.PY\ta.py\n	0	0\n
+TOUCH1\tmatch\t]\t[]a]\n	0	1\n
+TOUCH1\tmatch\tx\t[]a]\n	0	0\n
+TOUCH1\tmatch\t\t\n	0	1\n
+TOUCH1\tmatch\tsrc/a.py\tSRC/*.PY\n	0	0\n
+TOUCH1\toverlap\tsrc/a.py\tsrc/a.py\n	0	1\n
+TOUCH1\toverlap\tsrc/a.py\tsrc/b.py\n	0	0\n
+TOUCH1\toverlap\tsrc/a.py\tsrc/*.py\n	0	1\n
+TOUCH1\toverlap\tsrc/a.py\tsrc/**\n	0	1\n
+TOUCH1\toverlap\tsrc/a.py\tsrc/\n	0	1\n
+TOUCH1\toverlap\tsrc/a.py\tdocs/b.md\n	0	0\n
+TOUCH1\toverlap\tsrc/*.py\tdocs/a.md\n	0	0\n
+TOUCH1\toverlap\tsrc/*.py\tsrc/sub/x.py\n	0	1\n
+TOUCH1\toverlap\t*\tdocs/a.md\n	0	1\n
+TOUCH1\toverlap\ta/b\ta/b/c/d.py\n	0	1\n
+TOUCH1\toverlap\ta/b\ta/bc.py\n	0	0\n
+TOUCH1\toverlap\t../outside\t../outside/y\n	0	0\n
+TOUCH1\toverlap\t../outside\t../outside\n	0	1\n
+TOUCH1\toverlap\t/abs/x\t/abs/x\n	0	1\n
+TOUCH1\toverlap\t/abs/x\t/abs/y\n	0	0\n
+TOUCH1\toverlap\tSRC/A.PY\tsrc/a.py\n	0	1\n
+TOUCH1\toverlap\tsrc/../x\tx\n	0	1\n
+TOUCH1\toverlap\tsrc/a.py\t\n	0	1\n
+TOUCH1\toverlap\tdocs/A.MD\tdocs/*.md\n	0	1\n
+TOUCH1\toverlap\tsrc/a\tsrc/a/\n	0	1\n
+TOUCH1\toverlap\ta/*/c\ta/b/c\n	0	1\n
+TOUCH1\toverlap\ta?c\tabc\n	0	1\n
+TOUCH1\toverlap\ta[0-9].py\ta5.py\n	0	1\n
+TOUCH1\tjunk\tsrc/a.py\n	0	0\n
+TOUCH1\tjunk\t__pycache__/x.pyc\n	0	1\n
+TOUCH1\tjunk\tsrc/__pycache__/a.pyc\n	0	1\n
+TOUCH1\tjunk\tnode_modules/x/y.js\n	0	1\n
+TOUCH1\tjunk\t.git/config\n	0	1\n
+TOUCH1\tjunk\tsrc/.DS_Store\n	0	1\n
+TOUCH1\tjunk\ta/b/.ds_store\n	0	1\n
+TOUCH1\tjunk\tx.class\n	0	1\n
+TOUCH1\tjunk\ta.pyo\n	0	1\n
+TOUCH1\tjunk\ta.pyc\n	0	1\n
+TOUCH1\tjunk\tfoo.egg-info/PKG-INFO\n	0	1\n
+TOUCH1\tjunk\tsrc/tests/test_a.py\n	0	0\n
+TOUCH1\tjunk\t.pytest_cache/v/cache\n	0	1\n
+TOUCH1\tjunk\tsrc/.hidden/a.py\n	0	0\n
+TOUCH1\tjunk\tdesigner/x.py\n	0	0\n
+TOUCH1\tjunk\ta/.tox/y\n	0	1\n
+TOUCH1\tjunk\t.eggs/z\n	0	1\n
+TOUCH1\tjunk\tsub/.ipynb_checkpoints/nb\n	0	1\n
+TOUCH1\tjunk\tbuild/x.o\n	0	0\n
+TOUCH1\tjunk\tdocs/A.PYC\n	0	1\n
+TOUCH1\tjunk\tsrc/.ruff_cache/x\n	0	1\n
+TOUCH1\tjunk\t.mypy_cache/m.json\n	0	1\n
+TOUCH1\tjunk\tsrc\\__pycache__\\a.pyc\n	0	1\n
+TOUCH1\tjunk\t\n	0	0\n
+TOUCH1\tjunk\t/.ds_store\n	0	1\n
+TOUCH1\tcover\tsrc/*\tsrc/a.py,src/b/c.py,docs/readme.md,src/__pycache__/a.pyc\n	0	docs/readme.md\n
+TOUCH1\tcover\tsrc/a.py\tsrc/a.py,src/b.py,src/a.py.bak\n	0	src/b.py,src/a.py.bak\n
+TOUCH1\tcover\tdocs/*.md,src/core/**\tdocs/a.md,docs/b.txt,src/core/x.rs,src/core/sub/y.rs\n	0	\n
+TOUCH1\tcover\t\tsrc/a.py,docs/x.md\n	0	\n
+TOUCH1\tcover\t*\ta.py,b/c.md\n	0	\n
+TOUCH1\tcover\ta/b\ta/b,a/b/c.py,a/bc.py,a/b.py\n	0	a/bc.py,a/b.py\n
+TOUCH1\tcover\tsrc/\tsrc/x.py,other/x.py,src\n	0	other/x.py\n
+TOUCH1\tcover\t../outside\t../outside/x.py,src/a.py\n	0	../outside/x.py,src/a.py\n
+TOUCH1\tcover\tsrc/a.py,src/b.py\tsrc/a.py,src/b.py,src/c.py,node_modules/x.js\n	0	src/c.py\n
+TOUCH1\tcover\t\t\n	0	\n
+TOUCH1\tcover\tsrc/a.py\t\n	0	\n
+TOUCH1\tconflict\tsrc/a.py\tsrc/a.py\n	0	1\n
+TOUCH1\tconflict\tsrc/a.py\tsrc/b.py\n	0	0\n
+TOUCH1\tconflict\tsrc/*.py\tdocs/a.md\n	0	0\n
+TOUCH1\tconflict\tsrc/*.py\tsrc/sub/x.py\n	0	1\n
+TOUCH1\tconflict\t*\tdocs/a.md\n	0	1\n
+TOUCH1\tconflict\ta/b\ta/b/c/d.py\n	0	1\n
+TOUCH1\tconflict\tdocs/*.md,src/x.py\tdocs/a.md\n	0	1\n
+TOUCH1\tconflict\t../outside\t../outside/y\n	0	0\n
+TOUCH1\tconflict\tx,y\tz\n	0	0\n
+TOUCH1\tconflict\t\t\n	0	0\n
+TOUCH1\tnorm\tsrc/a.py\n\n	0	ERR trailing_data\n
+NOPE\tnorm\tsrc/a.py\n	0	ERR bad_header\n
+TOUCH1\n	0	ERR bad_command\n
+TOUCH1\tnorm\n	0	ERR bad_arity\n
+TOUCH1\tbase\n	0	ERR bad_arity\n
+TOUCH1\tnormpath\n	0	ERR bad_arity\n
+TOUCH1\tmatch\ta\n	0	ERR bad_arity\n
+TOUCH1\toverlap\ta\n	0	ERR bad_arity\n
+TOUCH1\tjunk\n	0	ERR bad_arity\n
+TOUCH1\tcover\ta\n	0	ERR bad_arity\n
+TOUCH1\tconflict\ta\n	0	ERR bad_arity\n
+TOUCH1\tnope\ta\n	0	ERR bad_command\n
+TOUCH1\tnorm\tsrc/a.py	0	ERR bad_line\n

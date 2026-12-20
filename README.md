@@ -510,11 +510,13 @@ cargo test --workspace
 RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items
 cargo deny check            # deny.toml; needs cargo-deny installed
 LOBBY_BIN=target/release/lobby sh examples/demo.sh
+RATTLE_HOME=~/.local/share/rattle-toolchain/rattle-main/rattle bash rattle/check.sh
 ```
 
-41 tests: 6 golden-vector parity, 16 unit (10 for `group ask` scoring/effort/ASK/verdict/brief/fast/receipt, 6 in
-`lobby-core`), 19 integration scenarios that drive the real binary (11 lobby scenarios, 8 for
-`lobby group ask` against a fake `hermes`).
+48 tests: 6 golden-vector parity, 13 unit (11 in `lobby-core`, 2 for the `TOUCH1` wire), 2 Rattle
+core (162 pinned vectors, 1200-case differential against the twin and Rattle binaries), 26
+integration scenarios that drive the real binary (18 lobby scenarios, 8 for `lobby group ask`
+against a fake `hermes`). The Rattle core is in [rattle/README.md](rattle/README.md).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
 [`.github/workflows/audit.yml`](.github/workflows/audit.yml) runs `cargo audit` weekly and on
@@ -529,6 +531,7 @@ Where the tests live: [tests/README.md](tests/README.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md) — crates, threads, storage, request flow.
 - [docs/API.md](docs/API.md) — CLI flags, HTTP routes, event kinds, DB schema.
 - [docs/PARITY.md](docs/PARITY.md) — Python mapping, deliberate differences, fixed gaps.
+- [rattle/README.md](rattle/README.md) — Rattle core for the pure task rules (`TOUCH1` wire, twin, vectors).
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — hosting, public-link checklist, recovery.
 - [RELEASE_NOTES.md](RELEASE_NOTES.md) — current release; [CHANGELOG.md](CHANGELOG.md) — history.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — local gates, parity rules, PR style.

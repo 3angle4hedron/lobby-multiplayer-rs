@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Rattle core for the pure task rules.** `rattle/core/src/main.rt` ports `norm_touch`,
+  `posix_normpath`, `touch_base`, `fnmatch`, `touches_overlap`, `is_junk`, `touches_cover`
+  and `task_conflicts` to the Rattle Rust dialect over a `TOUCH1` wire; the Rust twin is
+  `lobby-core`'s `tasks` + `policy` module, exposed by the `rattle/twin` binary. 162 pinned
+  vectors (`rattle/vectors/policy-v1.tsv`, including the Python `lobby.py` golden cases) and a
+  1200-case differential sweep agree across in-process twin, twin binary and Rattle binary.
+  `bash rattle/check.sh` builds and checks it.
+
 - **Planner, master brain and auto mode are ON by default and toggleable at runtime.**
   `Config.planner_enabled` / `brain_enabled` default true and `auto_mode` now defaults true;
   `lobby up --no-planner | --no-brain | --no-auto` start disabled (`--brain` / `--auto` keep
