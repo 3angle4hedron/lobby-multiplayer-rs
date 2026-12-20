@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Git awareness for the live shared repo.** New `lobby git status --repo DIR [--json]`
+  (branch, HEAD, upstream, ahead/behind, changed paths with staged/unstaged/untracked/conflict
+  flags, unmerged paths, in-progress operation) and `lobby git sync --repo DIR [--remote origin]
+  [--branch B] [--json]` — a local-first pull: fetch, keep local edits, stash only the paths
+  upstream also changed, fast-forward or rebase local commits, merge the stash back, name
+  conflicting paths and keep the local copy in the stash (exit 0 synced/up to date, 1
+  blocked/conflict, 2 bad repo or fetch). `lobby up` prints the checkout's git state and warns
+  when behind; `GET /api/git` (member token) serves the live state and the page header shows a
+  git chip. Worker: a non-fast-forward branch push fetches, rebases once on the new `main` and
+  retries, naming conflicting paths on a rebase conflict. Gate: merge/am failures name the
+  conflicting paths; when `origin/main` moved while the gate worked it fetches and merges
+  origin/main, retries the push once, and on conflict resets local `main` to `origin/main` and
+  bounces the task so the retry starts clean. Pure decisions (`sync_plan`, `classify_push`) live
+  in `lobby-core::gitstate` and in the Rattle core over a new `GIT1` wire (25 pinned vectors in
+  `rattle/vectors/git-v1.tsv`, differential sweep extended). Tests: 6 `gitstate` unit tests, 1
+  CLI parse test, 4 integration scenarios (CLI status/sync local-first + conflict markers,
+  rebase + untracked conflict, `/api/git` auth + live dirty state + page chip, gate conflict on
+  moved origin + requeued retry) — 73 tests total.
+
 - **Rattle core for the pure task rules.** `rattle/core/src/main.rt` ports `norm_touch`,
   `posix_normpath`, `touch_base`, `fnmatch`, `touches_overlap`, `is_junk`, `touches_cover`
   and `task_conflicts` to the Rattle Rust dialect over a `TOUCH1` wire; the Rust twin is

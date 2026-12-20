@@ -431,6 +431,48 @@ lobby group ask --question "Compare Rust and Go for CLIs" --fast --max-rounds 1
 lobby group ask --question "Compare Rust and Go for CLIs" --until-done --budget-tokens 20000 --max-seconds 300
 ```
 
+## 8b. Git awareness: the live shared repo
+
+The lobby is a live shared git checkout; `lobby git` makes that state visible and safe to sync.
+
+```sh
+lobby git status --repo ~/src/myproject            # human output
+lobby git status --repo ~/src/myproject --json     # structured state
+lobby git sync   --repo ~/src/myproject --json     # local-first pull of the current branch
+lobby git sync   --repo ~/src/myproject --remote origin --branch main
+```
+
+- **status** reports branch, short HEAD, upstream, ahead/behind, every changed path (staged /
+  unstaged / untracked / unmerged) and an in-progress operation (`merge`, `rebase`,
+  `cherry-pick`, `revert`, `bisect`). JSON keys: `repo`, `branch`, `detached`, `head`, `short`,
+  `upstream`, `ahead`, `behind`, `clean`, `dirty`, `dirty_files[]` (`code`, `path`, `staged`,
+  `unstaged`, `untracked`, `conflict`), `conflicts`, `operation`.
+- **sync** is local-first: it fetches `--remote`/`--branch`, compares the merge base to the
+  fetched branch (`ahead`/`behind`), and:
+  - up to date → `action: "up_to_date"`, exit 0;
+  - behind, no local commits → fast-forward; local edits are kept; only paths upstream also
+    changed are stashed (`git stash push -u -- <paths>`) and popped back afterwards
+    (`action: "fast_forward"`);
+  - local commits plus upstream commits → rebase onto the fetched branch, same stash rule
+    (`action: "rebase"`);
+  - a stash pop or rebase conflict → conflicting paths are named in `conflict_paths` and the
+    message, the local copy stays in the stash (no work lost), exit 1; a rebase conflict is
+    aborted so the tree is as you left it;
+  - unresolved conflicts, a merge/rebase in progress or a detached HEAD → `action: "blocked"`,
+    exit 1; bad repo or failed fetch → exit 2.
+  JSON keys: `ok`, `action`, `ahead`, `behind`, `needed` (upstream-changed paths clean
+  locally), `conflicts` (upstream-changed paths you also edited), `stashed`, `conflict_paths`,
+  `message`. `--json` output is a single line.
+- **Host side:** `lobby up` prints `[lobby] git: <branch> @ <short> — <upstream> +ahead/-behind`
+  and warns when the checkout is behind its upstream. `GET /api/git` (member token, 401 `join
+  first`) returns the same live state as status JSON; the page header chip (`git <branch> @
+  <short> · N changed · -behind`) refreshes with the board.
+- **Worker / gate:** a worker whose branch push is rejected non-fast-forward fetches
+  `origin main`, rebases once and retries; a rebase conflict bounces the task naming the paths.
+  The gate names merge and `am` conflicts by path; when `origin/main` moved while the gate
+  worked, it fetches and merges `origin/main`, retries the push once, and on conflict resets
+  local `main` to `origin/main` and bounces the task, so the retry starts from clean main.
+
 ## 9. Command reference
 
 ```
@@ -468,6 +510,8 @@ lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
                     [--budget-tokens 0] [--digest-chars 1200] [--fast]
                     [--max-seconds 600] [--hermes hermes] [--timeout 300]
                     [--json] [--dry-run] [--no-chair]
+lobby git status    --repo DIR [--json]
+lobby git sync      --repo DIR [--remote origin] [--branch B] [--json]
 ```
 
 What the client commands print:
@@ -487,6 +531,8 @@ What the client commands print:
 | `requeue` | `task #N back in the pool` |
 | `status` | lobby name and goal, verify and lease, people and bots online, then one line per task: `#id state [touches] → claimant  title  ! last_error` |
 | `group ask` | the plan (`users`, `global_effort`, `k`, `selected from N candidates`, one line per profile with score/effort/skills/keywords/role), each round (`ROUND r of n` when looping) with answers, `ASK -> target` peer lines and `CHAIR default` synthesis or verdict summary, `NO-CHAIR` merged report (single round), `FINAL ANSWER (stopped=...)` when `--until-done`, errors, `receipt: PATH`, summary lines (`group:`, `group metrics:`, `savings:`); `--dry-run` prints only the plan, `--json` prints the result object with rounds/metrics/savings |
+| `git status` | `repo`, `branch @ short`, `tracking upstream (+ahead, -behind)`, `operation: …` when in progress, `working tree clean` or `working tree: N changed` with paths, `conflicts: …`; `--json` prints the state object |
+| `git sync` | `[lobby git] <action> <branch> (<remote>): <message>`, then `synced: …` / `local-first (stashed, then merged back): …` / `conflict: …`; `--json` prints the result object |
 
 `lobby status` and `lobby room` need no token. Everything else on `/api/*` needs
 `X-Lobby-Token: <token>` or `?token=<token>`.
@@ -505,6 +551,7 @@ host token resolves to role `host`; member tokens resolve to `member`. Other met
 | `/api/state` | snapshot: `lobby` (local repo path stripped), `members`, `bots` (with `online` < 45s), `tasks` (no `patch`/`claim_seq`), last 80 `events`, last 40 `notes`, `brief` (`has_image`), `ideas`, `auto` |
 | `/api/events` | SSE: HTTP/1.1 chunked, `Content-Type: text/event-stream`, initial `: lobby <name>`, then `data: <json>`, `: ping` every 15s |
 | `/api/claim?bot=NAME` | 401 no token, 400 no bot, 204 nothing claimable, 200 claimed task JSON including `claim_seq` |
+| `/api/git` | member token (401 `join first`): live git state of the host checkout — `repo`, `branch`, `detached`, `head`, `short`, `upstream`, `ahead`, `behind`, `clean`, `dirty`, `dirty_files[]`, `conflicts`, `operation` |
 | `/api/brief/<id>/raw` | brief image bytes; `nosniff`, `CSP: sandbox`, `Cache-Control: max-age=60`; 404 on bad id, no image or missing file |
 | `/repo.bundle` | `git bundle create` of `HEAD` + `refs/heads/main` for zero-credential joins |
 

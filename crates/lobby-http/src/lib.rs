@@ -185,6 +185,14 @@ fn handle_get(app: Arc<App>, req: Request) {
     if path == "/api/state" {
         return send_json(req, 200, Some(app.snapshot()));
     }
+    if path == "/api/git" {
+        // Live git awareness of the shared checkout: branch, tracking, ahead/behind, dirty
+        // paths, conflicts and an in-progress operation. Members only (the repo path is local).
+        if member_of(&app, &req, &qs).is_none() {
+            return err_json(req, 401, "join first");
+        }
+        return send_json(req, 200, Some(lobby_gate::status_json(&cfg.repo)));
+    }
     if path == "/api/toggles" {
         return send_json(req, 200, Some(app.toggles()));
     }

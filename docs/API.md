@@ -40,7 +40,19 @@ lobby group ask     --question TEXT [--profiles all|a,b,c] [--users 1]
                     [--budget-tokens 0] [--digest-chars 1200] [--fast]
                     [--max-seconds 600] [--hermes hermes] [--timeout 300]
                     [--json] [--dry-run] [--no-chair]
+lobby git status    --repo DIR [--json]
+lobby git sync      --repo DIR [--remote origin] [--branch B] [--json]
 ```
+
+`lobby git status` reports the shared checkout's git state: branch, HEAD, upstream, ahead/behind,
+changed paths (staged/unstaged/untracked/conflict), unmerged paths and an in-progress operation
+(`merge`, `rebase`, `cherry-pick`, `revert`, `bisect`). `lobby git sync` is a local-first pull of
+the shared branch: it fetches `--remote`/`--branch`, keeps local edits, stashes only the paths
+upstream also changed, fast-forwards (or rebases when there are local commits), merges the stashed
+edits back, and names conflicting paths. Exit codes: 0 synced/up to date, 1 blocked/conflict, 2
+bad repo or fetch failure. `--json` prints the structured result
+(`ok`, `action`: `up_to_date|fast_forward|rebase|blocked`, `ahead`, `behind`, `needed`,
+`conflicts`, `stashed`, `conflict_paths`, `message`).
 
 `--profile NAME` routes Hermes calls through `hermes -p NAME chat -q "<prompt>" -Q`; the
 `LOBBY_PROFILE` environment variable is the fallback. On `up` it applies to the planner and the
@@ -85,6 +97,7 @@ handler.
 | `/api/brief/<id>/raw` | Brief image bytes; `nosniff`, `CSP: sandbox`, `Cache-Control: max-age=60`; 404 on bad id / no image / missing file |
 | `/repo.bundle` | `git bundle create` of `HEAD` + `refs/heads/main` for zero-credential joins |
 | `/api/state` | Full snapshot: `lobby` (local repo path stripped), `members`, `bots` (+online <45s), `tasks` (no `patch`/`claim_seq`), last 80 `events`, last 40 `notes`, `brief` (`has_image`), `ideas`, `auto` |
+| `/api/git` | Member token required (401 `join first`): live git state of the host checkout — `repo`, `branch`, `detached`, `head`, `short`, `upstream`, `ahead`, `behind`, `clean`, `dirty` (paths), `dirty_files` (`code`, `path`, `staged`, `unstaged`, `untracked`, `conflict`), `conflicts`, `operation` |
 | `/api/events` | SSE: HTTP/1.1 chunked, `Content-Type: text/event-stream`, initial `: lobby <name>`, then `data: <json>` events; `: ping` every 15s |
 | `/api/claim?bot=NAME` | 401 no token, 400 no bot, 204 none claimable, 200 claimed task JSON including `claim_seq` |
 

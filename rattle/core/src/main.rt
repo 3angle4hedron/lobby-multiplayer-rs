@@ -1,14 +1,16 @@
-// Rattle build of the lobby-multiplayer pure task rules. Same `TOUCH1` wire
+// Rattle build of the lobby-multiplayer pure rules. Same `TOUCH1` / `GIT1` wire
 // format and the same answers as the pure-Rust twin in
-// ../../crates/lobby-core/src/tasks.rs: both must answer every row of
-// ../vectors/policy-v1.tsv identically and agree on the differential sweep.
-// Rust dialect built with `rattle build --unproved`, so no proof is checked and
-// no functional-correctness theorem is claimed.
+// ../../crates/lobby-core/src/tasks.rs and gitstate.rs: both must answer every
+// row of ../vectors/policy-v1.tsv and git-v1.tsv identically and agree on the
+// differential sweep. Rust dialect built with `rattle build --unproved`, so no
+// proof is checked and no functional-correctness theorem is claimed.
 //
 // The pure slice: touch-path normalisation (posix normpath + wildcard tail),
 // touch base, glob matching (`*`, `?`, `[seq]`, `[!seq]`), overlap, junk
-// filtering, uncovered-path cover and task conflict. Claims, the store, git,
-// the gate and CLI wiring stay in Rust.
+// filtering, uncovered-path cover, task conflict; plus the git-awareness
+// decisions: local-first sync plan (needed vs conflict paths) and push-failure
+// classification. Claims, the store, git process plumbing, the gate and CLI
+// wiring stay in Rust.
 
 #![dialect(Rust)]
 
@@ -506,9 +508,141 @@ fn flag(b: bool) -> String {
     }
 }
 
+// ---------------------------------------------------------------- git awareness (GIT1)
+
+fn list_contains(v: &Vec<String>, x: &str) -> bool {
+    for e in v {
+        if e.as_str() == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn contains(hay: &str, needle: &str) -> bool {
+    let h = chars_of(hay);
+    let n = chars_of(needle);
+    if n.len() == 0 {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    let mut i = 0usize;
+    while i + n.len() <= h.len() {
+        let mut ok = true;
+        let mut j = 0usize;
+        while j < n.len() {
+            if h[i + j] != n[j] {
+                ok = false;
+            }
+            j += 1;
+        }
+        if ok {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn has_any(msg: &str, needles: &Vec<String>) -> bool {
+    for n in needles {
+        if contains(msg, n.as_str()) {
+            return true;
+        }
+    }
+    false
+}
+
+// Local-first sync plan: upstream-changed paths clean locally are needed; upstream-changed
+// paths also modified locally are conflict candidates. Order follows upstream, deduplicated.
+fn git_sync_plan(local: &Vec<String>, upstream: &Vec<String>) -> (Vec<String>, Vec<String>) {
+    let mut needed: Vec<String> = Vec::new();
+    let mut conflicts: Vec<String> = Vec::new();
+    for u in upstream {
+        if list_contains(&needed, u.as_str()) || list_contains(&conflicts, u.as_str()) {
+            continue;
+        }
+        if list_contains(local, u.as_str()) {
+            conflicts.push(String::from(u.as_str()));
+        } else {
+            needed.push(String::from(u.as_str()));
+        }
+    }
+    (needed, conflicts)
+}
+
+fn git_push_kind(code_zero: bool, msg: &str) -> String {
+    if code_zero {
+        return String::from("ok");
+    }
+    let m = lower_ascii(msg);
+    let mut non_ff: Vec<String> = Vec::new();
+    non_ff.push(String::from("non-fast-forward"));
+    non_ff.push(String::from("fetch first"));
+    non_ff.push(String::from("updates were rejected because the remote contains work"));
+    non_ff.push(String::from("tip of your current branch is behind"));
+    non_ff.push(String::from("cannot lock ref"));
+    if has_any(m.as_str(), &non_ff) {
+        return String::from("non_fast_forward");
+    }
+    let mut rejected: Vec<String> = Vec::new();
+    rejected.push(String::from("pre-receive hook declined"));
+    rejected.push(String::from("protected branch"));
+    rejected.push(String::from("gh006"));
+    rejected.push(String::from("remote rejected"));
+    if has_any(m.as_str(), &rejected) {
+        return String::from("rejected");
+    }
+    let mut auth: Vec<String> = Vec::new();
+    auth.push(String::from("authentication failed"));
+    auth.push(String::from("permission denied"));
+    auth.push(String::from("could not read username"));
+    auth.push(String::from("could not read from remote repository"));
+    auth.push(String::from("publickey"));
+    auth.push(String::from("terminal prompts disabled"));
+    auth.push(String::from(" 403"));
+    if has_any(m.as_str(), &auth) {
+        return String::from("auth");
+    }
+    String::from("other")
+}
+
+fn handle_git(fields: &Vec<String>) -> String {
+    if fields.len() < 2 {
+        return String::from("ERR bad_command\n");
+    }
+    let cmd = fields[1].as_str();
+    if cmd == "syncplan" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        let local = parse_list(fields[2].as_str());
+        let upstream = parse_list(fields[3].as_str());
+        let (needed, conflicts) = git_sync_plan(&local, &upstream);
+        let pull = upstream.len() > 0;
+        return format!("{}|{}|{}\n", flag(pull).as_str(), join(&needed, ",").as_str(), join(&conflicts, ",").as_str());
+    }
+    if cmd == "pushkind" {
+        if fields.len() != 4 {
+            return String::from("ERR bad_arity\n");
+        }
+        let zero = fields[2].as_str() == "0";
+        return format!("{}\n", git_push_kind(zero, fields[3].as_str()).as_str());
+    }
+    String::from("ERR bad_command\n")
+}
+
 fn handle(line: &str) -> String {
     let fields = split_tabs(line);
-    if fields.len() == 0 || fields[0].as_str() != "TOUCH1" {
+    if fields.len() == 0 {
+        return String::from("ERR bad_header\n");
+    }
+    if fields[0].as_str() == "GIT1" {
+        return handle_git(&fields);
+    }
+    if fields[0].as_str() != "TOUCH1" {
         return String::from("ERR bad_header\n");
     }
     if fields.len() < 2 {

@@ -1,0 +1,30 @@
+# GIT1 wire vectors for the Rattle git-awareness core (rattle/core/src/main.rt) and
+# the Rust twin (crates/lobby-core/src/gitstate.rs). request<TAB>exit<TAB>response, \t \n \\ escaped.
+# syncplan: <local_dirty_csv><TAB><upstream_changed_csv> -> <pull>|<needed_csv>|<conflicts_csv>
+# pushkind: <0|1><TAB><message> -> ok|non_fast_forward|rejected|auth|other
+
+GIT1\tsyncplan\t\t\n	0	0||\n
+GIT1\tsyncplan\tb.txt\ta.txt,b.txt,c.txt\n	0	1|a.txt,c.txt|b.txt\n
+GIT1\tsyncplan\ta.txt,b.txt\ta.txt,b.txt\n	0	1||a.txt,b.txt\n
+GIT1\tsyncplan\tx.txt\ta.txt\n	0	1|a.txt|\n
+GIT1\tsyncplan\t\tx.txt,x.txt\n	0	1|x.txt|\n
+GIT1\tsyncplan\ta.txt\tb.txt,a.txt\n	0	1|b.txt|a.txt\n
+GIT1\tsyncplan\tdocs/a.md,src/b.rs\tREADME.md,docs/a.md,src/b.rs\n	0	1|README.md|docs/a.md,src/b.rs\n
+GIT1\tsyncplan\ta.txt\n	0	ERR bad_arity\n
+GIT1\tpushkind\t0\tanything\n	0	ok\n
+GIT1\tpushkind\t0\t\n	0	ok\n
+GIT1\tpushkind\t1\t! [rejected] HEAD -> main (non-fast-forward)\n	0	non_fast_forward\n
+GIT1\tpushkind\t1\t ! [rejected] main -> main (fetch first)\n	0	non_fast_forward\n
+GIT1\tpushkind\t1\terror: failed to push some refs hint: Updates were rejected because the remote contains work that you do\n	0	non_fast_forward\n
+GIT1\tpushkind\t1\thint: Updates were rejected because the tip of your current branch is behind\n	0	non_fast_forward\n
+GIT1\tpushkind\t1\terror: cannot lock ref 'refs/heads/main'\n	0	non_fast_forward\n
+GIT1\tpushkind\t1\tremote: error: pre-receive hook declined\n	0	rejected\n
+GIT1\tpushkind\t1\tremote: error: GH006: Protected branch update failed for refs/heads/main\n	0	rejected\n
+GIT1\tpushkind\t1\t! [remote rejected] main -> main (protected)\n	0	rejected\n
+GIT1\tpushkind\t1\tfatal: Authentication failed for 'https://github.com/x/y.git/'\n	0	auth\n
+GIT1\tpushkind\t1\tPermission denied (publickey).\n	0	auth\n
+GIT1\tpushkind\t1\tfatal: could not read Username for 'https://github.com': terminal prompts disabled\n	0	auth\n
+GIT1\tpushkind\t1\tfatal: Could not read from remote repository.\n	0	auth\n
+GIT1\tpushkind\t1\tThe requested URL returned error: 403\n	0	auth\n
+GIT1\tpushkind\t1\tfatal: something else entirely\n	0	other\n
+GIT1\tpushkind\t1\tNON-FAST-FORWARD (mixed case)\n	0	non_fast_forward\n

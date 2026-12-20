@@ -1,14 +1,15 @@
-//! `TOUCH1` wire for the Rattle task-rule core (`rattle/core/src/main.rt`).
+//! `TOUCH1` and `GIT1` wires for the Rattle core (`rattle/core/src/main.rt`).
 //!
-//! The pure-Rust twin (`rattle/twin`) and the Rattle binary both speak this
-//! wire: one tab-separated request line on stdin, one response line on stdout,
+//! The pure-Rust twin (`rattle/twin`) and the Rattle binary both speak these
+//! wires: one tab-separated request line on stdin, one response line on stdout,
 //! exit 0 (errors are `ERR <kind>` lines). Fields are ASCII-only. Lists are
 //! comma-separated and must not contain commas themselves.
 //!
-//! The decisions themselves are the functions in [`crate::tasks`]; this module
-//! only frames them, so the Rust twin and the rest of the repo share one
-//! implementation.
+//! The decisions themselves are the functions in [`crate::tasks`] and
+//! [`crate::gitstate`]; this module only frames them, so the Rust twin and the
+//! rest of the repo share one implementation.
 
+use crate::gitstate;
 use crate::tasks;
 
 /// Input ceiling shared with the Rattle core (`MAX_INPUT`).
@@ -34,8 +35,37 @@ fn flag(b: bool) -> &'static str {
     }
 }
 
+fn handle_git(fields: &[&str]) -> String {
+    let Some(cmd) = fields.get(1).copied() else {
+        return "ERR bad_command\n".to_string();
+    };
+    match cmd {
+        "syncplan" => {
+            if fields.len() != 4 {
+                return "ERR bad_arity\n".to_string();
+            }
+            let local = parse_list(fields[2]);
+            let upstream = parse_list(fields[3]);
+            let plan = gitstate::sync_plan(&upstream, &local);
+            format!("{}|{}|{}\n", flag(plan.pull), plan.needed.join(","), plan.conflicts.join(","))
+        }
+        "pushkind" => {
+            if fields.len() != 4 {
+                return "ERR bad_arity\n".to_string();
+            }
+            // The wire carries `0` for success and any other token for a failure.
+            let code: i64 = if fields[2] == "0" { 0 } else { 1 };
+            format!("{}\n", gitstate::classify_push(code, fields[3]))
+        }
+        _ => "ERR bad_command\n".to_string(),
+    }
+}
+
 fn handle(line: &str) -> String {
     let fields = split_tabs(line);
+    if fields.first().copied() == Some("GIT1") {
+        return handle_git(&fields);
+    }
     if fields.first().copied() != Some("TOUCH1") {
         return "ERR bad_header\n".to_string();
     }
@@ -141,5 +171,22 @@ mod tests {
         assert_eq!(respond_bytes(b"TOUCH1\tcover\tsrc/a.py\tREADME.md,src/a.py,src/b.py\n"), "README.md,src/b.py\n");
         assert_eq!(respond_bytes(b"TOUCH1\tcover\t\tsrc/a.py\n"), "\n");
         assert_eq!(respond_bytes(b"TOUCH1\tconflict\ta/*,x\tb/c,src/a.py\n"), "0\n");
+    }
+
+    #[test]
+    fn git_wire_answers_match_gitstate() {
+        assert_eq!(respond_bytes(b"GIT1\tsyncplan\tb.txt\tc.txt,a.txt,b.txt\n"), "1|c.txt,a.txt|b.txt\n");
+        assert_eq!(respond_bytes(b"GIT1\tsyncplan\t\tc.txt\n"), "1|c.txt|\n");
+        assert_eq!(respond_bytes(b"GIT1\tsyncplan\tb.txt\t\n"), "0||\n");
+        assert_eq!(respond_bytes(b"GIT1\tsyncplan\tb.txt\n"), "ERR bad_arity\n");
+        assert_eq!(
+            respond_bytes(b"GIT1\tpushkind\t1\t! [rejected] main -> main (non-fast-forward)\n"),
+            "non_fast_forward\n"
+        );
+        assert_eq!(respond_bytes(b"GIT1\tpushkind\t0\t\n"), "ok\n");
+        assert_eq!(respond_bytes(b"GIT1\tpushkind\t1\tfatal: Authentication failed\n"), "auth\n");
+        assert_eq!(respond_bytes(b"GIT1\tpushkind\t1\tfatal: something else\n"), "other\n");
+        assert_eq!(respond_bytes(b"GIT1\tnope\n"), "ERR bad_command\n");
+        assert_eq!(respond_bytes(b"GIT1\n"), "ERR bad_command\n");
     }
 }

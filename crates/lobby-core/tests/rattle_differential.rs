@@ -50,6 +50,28 @@ const PIECES: &[&str] = &[
 
 const COMMANDS: &[&str] = &["norm", "base", "normpath", "match", "overlap", "junk", "cover", "conflict"];
 
+/// Push failure messages the `GIT1 pushkind` sweep feeds through the classifier.
+const PUSH_MSGS: &[&str] = &[
+    "",
+    "ok",
+    "! [rejected] main -> main (non-fast-forward)",
+    "! [rejected] main -> main (fetch first)",
+    "updates were rejected because the remote contains work that you do",
+    "tip of your current branch is behind",
+    "cannot lock ref 'refs/heads/main'",
+    "remote: error: pre-receive hook declined",
+    "protected branch update failed",
+    "gh006",
+    "remote rejected",
+    "fatal: authentication failed for 'https://x'",
+    "permission denied (publickey)",
+    "fatal: could not read username",
+    "fatal: could not read from remote repository",
+    "terminal prompts disabled",
+    "the requested url returned error: 403",
+    "fatal: something else entirely",
+];
+
 struct Lcg(u64);
 
 impl Lcg {
@@ -110,7 +132,7 @@ fn list(rng: &mut Lcg) -> String {
 fn gen(rng: &mut Lcg, i: usize) -> String {
     // Fixed templates every 8th case guarantee every command and outcome.
     let template = if i.is_multiple_of(8) {
-        match (i / 8) % 8 {
+        match (i / 8) % 10 {
             0 => format!("TOUCH1\tnorm\t{}", path(rng)),
             1 => format!("TOUCH1\tbase\t{}", path(rng)),
             2 => format!("TOUCH1\tnormpath\t{}", path(rng)),
@@ -118,7 +140,23 @@ fn gen(rng: &mut Lcg, i: usize) -> String {
             4 => format!("TOUCH1\toverlap\t{}\t{}", path(rng), path(rng)),
             5 => format!("TOUCH1\tjunk\t{}", path(rng)),
             6 => format!("TOUCH1\tcover\t{}\t{}", list(rng), list(rng)),
-            _ => format!("TOUCH1\tconflict\t{}\t{}", list(rng), list(rng)),
+            7 => format!("TOUCH1\tconflict\t{}\t{}", list(rng), list(rng)),
+            8 => format!("GIT1\tsyncplan\t{}\t{}", list(rng), list(rng)),
+            _ => format!(
+                "GIT1\tpushkind\t{}\t{}",
+                if rng.below(3) == 0 { "0" } else { "1" },
+                PUSH_MSGS[rng.below(PUSH_MSGS.len())]
+            ),
+        }
+    } else if rng.below(4) == 0 {
+        if rng.below(2) == 0 {
+            format!("GIT1\tsyncplan\t{}\t{}", list(rng), list(rng))
+        } else {
+            format!(
+                "GIT1\tpushkind\t{}\t{}",
+                if rng.below(3) == 0 { "0" } else { "1" },
+                PUSH_MSGS[rng.below(PUSH_MSGS.len())]
+            )
         }
     } else {
         let cmd = COMMANDS[rng.below(COMMANDS.len())];

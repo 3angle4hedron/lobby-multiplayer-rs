@@ -28,6 +28,7 @@ details summary{cursor:pointer;color:#888;font-size:12px;margin-top:12px}
 </style></head><body>
 <header>
   <h1 id="title">lobby</h1><span id="goal" class="dim"></span>
+  <span id="git" class="dim" style="font-size:12px"></span>
   <span style="margin-left:auto"><span id="members">0 people</span> · <span id="bots">0 bots</span> · <span id="live" class="dim">connecting…</span></span>
 </header>
 <main>
@@ -73,7 +74,14 @@ async function api(path,body){
   let j=null; try{ j=r.status===204?null:await r.json(); }catch(e){}
   return {status:r.status,body:j};
 }
-function refresh(){ api('/api/state').then(x=>{ if(x.body) render(x.body); }); }
+function refresh(){ api('/api/state').then(x=>{ if(x.body) render(x.body); }); refreshGit(); }
+function refreshGit(){
+  if(!token){ $('git').textContent=''; return; }
+  api('/api/git').then(x=>{ if(x.status===200&&x.body){ const g=x.body;
+    const b=g.detached?'detached':(g.branch||'?');
+    $('git').textContent='git '+b+(g.short?' @ '+g.short:'')+(g.clean?'':' · '+g.dirty.length+' changed')+(g.behind?' · -'+g.behind:'')+(g.operation?' · '+g.operation:'');
+  } else { $('git').textContent=''; } });
+}
 function soon(){ clearTimeout(timer); timer=setTimeout(refresh,120); }
 function taskCard(t,extra){
   return `<div class="task"><div class="t">#${t.id} ${esc(t.title)}<span class="badge">${esc(t.state)}</span></div>`

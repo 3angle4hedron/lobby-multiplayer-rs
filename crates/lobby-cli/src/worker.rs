@@ -567,7 +567,49 @@ impl Worker {
         let mut patch: Option<String> = None;
         let mut push_err = String::new();
         if !self.bundle_mode {
-            let p = git(&["-C", &wt_s, "push", "origin", &format!("HEAD:refs/heads/{branch}")], &self.root, 180);
+            let mut p = git(&["-C", &wt_s, "push", "origin", &format!("HEAD:refs/heads/{branch}")], &self.root, 180);
+            if p.code != 0 && !p.timed_out {
+                let kind = lobby_core::gitstate::classify_push(p.code, &format!("{}{}", p.stdout, p.stderr));
+                if kind == "non_fast_forward" {
+                    // main moved while this task worked (another worker merged): rebase on the new
+                    // main and retry the push once; a rebase conflict is named and bounces the task.
+                    let f = git(&["-C", &repo_s, "fetch", "origin", "main"], &self.root, 180);
+                    if f.code == 0 {
+                        let rb = git(&["-C", &wt_s, "rebase", "FETCH_HEAD"], &self.root, 180);
+                        if rb.code == 0 {
+                            p = git(
+                                &["-C", &wt_s, "push", "origin", &format!("HEAD:refs/heads/{branch}")],
+                                &self.root,
+                                180,
+                            );
+                        } else {
+                            let mut paths: Vec<String> =
+                                git(&["-C", &wt_s, "diff", "--name-only", "--diff-filter=U"], &self.root, 60)
+                                    .stdout
+                                    .split_whitespace()
+                                    .map(|s| s.to_string())
+                                    .collect();
+                            let _ = git(&["-C", &wt_s, "rebase", "--abort"], &self.root, 60);
+                            if paths.is_empty() {
+                                paths =
+                                    lobby_core::gitstate::parse_conflict_lines(&format!("{}{}", rb.stdout, rb.stderr));
+                            }
+                            self.fail(
+                                a,
+                                tid,
+                                &claim,
+                                &format!(
+                                    "origin/main moved and conflicted on rebase in: {}",
+                                    if paths.is_empty() { "(unknown path)".to_string() } else { paths.join(", ") }
+                                ),
+                                &wt,
+                                Some(&stop),
+                            );
+                            return false;
+                        }
+                    }
+                }
+            }
             if p.timed_out {
                 push_err = "push timed out after 180s".into();
             } else if p.code != 0 {

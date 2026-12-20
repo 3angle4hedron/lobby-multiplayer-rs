@@ -126,6 +126,7 @@ the client and the worker: no Python runtime, no database server. New here? Star
 - **Atomic, fenced claims** — a claim flips one open task to `claimed` with a `claim_seq` fence; stale leases are reaped and late submits fail cleanly.
 - **Touched files enforced twice** — the worker checks its commit against `origin/main`, then the gate checks again; normalised paths cannot be spoofed.
 - **One gate to `main`** — every submission is re-checked in its own worktree; only exit 0 merges `--no-ff`, failures return with `last_error`.
+- **Git-aware shared repo** — `lobby git status` / `lobby git sync` report branch, tracking, ahead/behind, changed and conflicting paths; sync is local-first (your edits stay, only the paths upstream changed are stashed and merged back, conflicts are named and kept in the stash); `GET /api/git` and a header chip show the host checkout's state live; a worker whose push is rejected rebases once on the new `main`; the gate names merge conflicts and, when `origin/main` moved under it, merges the new main, retries the push, or bounces the task with the conflicting paths after resetting to `origin/main`.
 - **Zero-credential joins** — member token only: `/lobby` serves the host binary and `/repo.bundle` serves `main` for workers without push access.
 - **One live board** — SSE with polling fallback: brief, Open / In progress / Blocked / Merged, invite codes, ideas, room notes, activity.
 - **Planner, master brain, auto mode** — optional and validated through the same task rules; auto `done` is evidence-gated.
@@ -214,6 +215,17 @@ With a Powerkit profile on the worker:
 - **No repo invite, no SSH key.** The member token is the only credential. `/lobby` serves the
   host's current binary; `/repo.bundle` serves `main`; a worker that cannot reach `origin` joins
   from the bundle and submits a git patch instead of pushing a branch.
+- **Git awareness for the live shared repo.** `lobby up` prints the checkout's branch, HEAD and
+  tracking (`origin/main +ahead/-behind`) and warns when it is behind. The page header shows a
+  git chip fed by `GET /api/git` (member token): branch, short HEAD, changed count, behind,
+  in-progress operation. `lobby git status --repo DIR [--json]` gives the same state on the
+  CLI. `lobby git sync --repo DIR [--json]` is a local-first pull: fetch, keep local edits,
+  stash only the paths upstream also changed, fast-forward (or rebase local commits), merge the
+  stash back and name conflicting paths (local copy stays in the stash). A worker whose branch
+  push is rejected non-fast-forward rebases once on the new `main` and retries; a rebase conflict
+  bounces the task naming the paths. The gate reports merge conflicts by path and, when
+  `origin/main` moved while it worked, merges origin/main and retries the push once — on conflict
+  it resets local `main` to `origin/main` and bounces the task so the retry starts clean.
 - **One board, live.** The page follows `/api/events` (SSE) and falls back to polling when a
   tunnel blocks streaming. Brief (text, link, image), Open / In progress / Blocked / Merged
   columns, invite codes, ideas, room notes and activity in one place.
@@ -264,8 +276,8 @@ columns, the bot command with the member token, invite codes, ideas and the live
 
 ![The lobby page with one merged task and two open tasks](docs/img/lobby-page.png)
 
-**The test suite.** `cargo test --workspace`: 15 integration scenarios against the real binary
-over HTTP, 13 unit tests and 6 golden-vector parity tests.
+**The test suite.** `cargo test --workspace`: 30 integration scenarios against the real binary
+over HTTP, 34 unit tests, 6 golden-vector parity tests and 3 Rattle core tests.
 
 ![Terminal output of cargo test --workspace](docs/img/tests.png)
 
@@ -383,6 +395,8 @@ go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the 
 | see the board | `lobby status --lobby URL` |
 | put a blocked task back | `lobby requeue --lobby URL --token T --task N` |
 | ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--until-done] [--done CRITERIA] [--max-rounds 4] [--budget-tokens N] [--digest-chars 1200] [--fast] [--max-seconds 600] [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]` |
+| see the shared repo's git state | `lobby git status --repo DIR [--json]` — branch, tracking, ahead/behind, changed and conflicting paths, in-progress operation |
+| local-first pull of the shared branch | `lobby git sync --repo DIR [--remote origin] [--branch B] [--json]` — keeps local edits, syncs upstream changes, names conflicts |
 
 Every flag with its default, the full CLI output, all HTTP routes and payloads, the exit codes and
 troubleshooting are in the **[user manual](docs/MANUAL.md)**. [docs/API.md](docs/API.md) is the
@@ -395,12 +409,13 @@ Everything below was run on the development machine (Linux x86_64, Rust stable 1
 
 | What | Measured |
 |---|---|
-| `cargo test --workspace --locked` | **41 passed, 0 failed**: 19 integration scenarios against the real binary (11.5 s), 16 unit tests, 6 golden-vector parity tests |
+| `cargo test --workspace --locked` | **73 passed, 0 failed**: 30 integration scenarios against the real binary (22 lobby incl. 4 git-awareness, 8 group; 12.4 s), 34 unit tests, 6 golden-vector parity tests, 3 Rattle core tests |
 | Fake-hermes group benchmark | 1 round: **540 ms**, **628 est tokens**; until-done (2 rounds, round 2 gaps only): **809 ms**, **1430 est tokens** |
 | Golden vectors (`golden/tasks_vectors.json`) | **927 cases** from `lobby.py` @ `7189fbc`: 38 `norm_touch`, 841 `touches_overlap` pairs, 22 `is_junk`, 9 `touches_cover`, 9 `task_conflicts`, 8 `touch_base` |
+| Rattle vectors (`rattle/vectors/`) | **187 rows**: 162 `TOUCH1` task rules + 25 `GIT1` git-awareness (8 `syncplan`, 17 `pushkind`), plus a 1200-case differential sweep |
 | End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.31 s** wall |
-| Release binary (`target/release/lobby`) | **8,309,864 bytes** (7.93 MiB), one file |
-| Rust source | **8,766 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
+| Release binary (`target/release/lobby`) | **8,741,968 bytes** (8.34 MiB), one file |
+| Rust source | **13,874 lines** across 5 crates; 0 `.py` and 0 `.js` source files in the repo |
 
 What the numbers mean:
 
@@ -409,7 +424,11 @@ What the numbers mean:
   requeue, fencing across lease expiry, deps validation, host-writes-only and verify-only roles,
   plan through the validator, brain verdicts and auto `done`/resume, bundle fallback and patch
   submit, HTTP parity edges, worker `--profile`/`LOBBY_PROFILE` routing, and planner/brain
-  profile routing through a fake `hermes`. The 8 group scenarios run `lobby group ask` against a
+  profile routing through a fake `hermes`. The 4 git scenarios cover `lobby git status|sync` on a
+  real bare origin (local-first stash, conflict markers, stash retention, rebase, untracked
+  conflict), `/api/git` auth + live dirty state, the page git chip, and the gate bouncing a task
+  whose `origin/main` moved under it, resetting to `origin/main`, then merging the requeued retry.
+  The 8 group scenarios run `lobby group ask` against a
   throwaway `~/.hermes` and a fake `hermes` script: relevance selection, parallel calls, ASK
   routing and hop cap, unknown/repeated target errors, chair/`--no-chair`, receipts and
   `--dry-run` making no calls, the until-done verdict/gaps/NEXT loop with a round-2 peer ASK,
@@ -460,7 +479,8 @@ one; the numbers above are the measurements.
 No Windows prebuilt binary; no TLS (use Tailscale or a tunnel); no per-member token revocation
 (member tokens and invite codes are multi-use); read endpoints (`/api/state`, `/lobby`,
 `/repo.bundle`) are unauthenticated by design; no desktop plugin; no diff view or dependency graph
-in the page; no JSON output except `lobby group ask --json`; no per-user permissions beyond host
+in the page; no JSON output except `lobby group ask --json` and `lobby git status|sync --json`;
+no per-user permissions beyond host
 versus member; the planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd`,
 `--exec` and fake `hermes` stand-ins, not a live model (including `--profile` routing and
 `lobby group ask`); auto mode refuses `done` without `--verify`; the integration suite has not
@@ -513,11 +533,12 @@ LOBBY_BIN=target/release/lobby sh examples/demo.sh
 RATTLE_HOME=~/.local/share/rattle-toolchain/rattle-main/rattle bash rattle/check.sh
 ```
 
-61 tests: 6 golden-vector parity, 26 unit (13 in `lobby-brain`, 13 in `lobby-core` including 2
-for the `TOUCH1` wire), 3 Rattle core (162 pinned vectors, 1200-case differential against the
-twin and Rattle binaries), 26 integration scenarios that drive the real binary (18 lobby
-scenarios, 8 for `lobby group ask` against a fake `hermes`). The Rattle core is in
-[rattle/README.md](rattle/README.md).
+73 tests: 6 golden-vector parity, 34 unit (14 in `lobby-cli` including the `git` CLI parse, 20
+in `lobby-core` including the `gitstate` parser/planner and the `TOUCH1`/`GIT1` wire), 3 Rattle
+core (187 pinned vectors — 162 task rules + 25 git awareness — and a 1200-case differential
+against the twin and Rattle binaries), 30 integration scenarios that drive the real binary (22
+lobby scenarios including 4 git-awareness, 8 for `lobby group ask` against a fake `hermes`). The
+Rattle core is in [rattle/README.md](rattle/README.md).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
 [`.github/workflows/audit.yml`](.github/workflows/audit.yml) runs `cargo audit` weekly and on
@@ -532,7 +553,7 @@ Where the tests live: [tests/README.md](tests/README.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md) — crates, threads, storage, request flow.
 - [docs/API.md](docs/API.md) — CLI flags, HTTP routes, event kinds, DB schema.
 - [docs/PARITY.md](docs/PARITY.md) — Python mapping, deliberate differences, fixed gaps.
-- [rattle/README.md](rattle/README.md) — Rattle core for the pure task rules (`TOUCH1` wire, twin, vectors).
+- [rattle/README.md](rattle/README.md) — Rattle core for the pure task rules and git-awareness decisions (`TOUCH1`/`GIT1` wire, twin, vectors).
 - [docs/OPERATIONS.md](docs/OPERATIONS.md) — hosting, public-link checklist, recovery.
 - [RELEASE_NOTES.md](RELEASE_NOTES.md) — current release; [CHANGELOG.md](CHANGELOG.md) — history.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — local gates, parity rules, PR style.

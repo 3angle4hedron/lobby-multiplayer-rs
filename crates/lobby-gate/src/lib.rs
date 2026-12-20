@@ -3,10 +3,11 @@
 //! `git`, `_tail`, `gate_check`, `integrate`, `verify_main` and the worktree half of
 //! `run_planner` / `_run_agent`.
 
+use lobby_core::gitstate;
 use lobby_core::proc::{run_program, run_shell, Out};
 use lobby_core::tasks::touches_cover;
 use lobby_core::App;
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 use std::path::{Path, PathBuf};
 
 pub fn tail(s: &str, n: usize) -> String {
@@ -25,6 +26,166 @@ pub fn git(args: &[&str], cwd: &Path) -> Out {
     match run_program("git", &owned, cwd, None, &[], 180, true) {
         Ok(o) => o,
         Err(e) => Out { code: 127, stdout: String::new(), stderr: e.to_string(), timed_out: false },
+    }
+}
+
+/// In-progress git operation for a checkout: `rebase`, `merge`, `cherry-pick`, `revert`,
+/// `bisect` or `""`. `.git` may be a file in a worktree, so ask git for the git dir.
+pub fn operation_of(repo: &Path) -> String {
+    let repo_s = repo.to_string_lossy().to_string();
+    let gd = git(&["-C", &repo_s, "rev-parse", "--git-dir"], repo).stdout.trim().to_string();
+    if gd.is_empty() {
+        return String::new();
+    }
+    let gd = if Path::new(&gd).is_absolute() { PathBuf::from(&gd) } else { repo.join(&gd) };
+    let has = |name: &str| gd.join(name).exists();
+    if gd.join("rebase-merge").exists() || gd.join("rebase-apply").exists() {
+        "rebase".into()
+    } else if has("MERGE_HEAD") {
+        "merge".into()
+    } else if has("CHERRY_PICK_HEAD") {
+        "cherry-pick".into()
+    } else if has("REVERT_HEAD") {
+        "revert".into()
+    } else if has("BISECT_LOG") {
+        "bisect".into()
+    } else {
+        String::new()
+    }
+}
+
+/// Live git state of the shared checkout (branch, tracking, ahead/behind, dirty paths,
+/// conflicts, in-progress operation).
+pub fn status_of(repo: &Path) -> gitstate::Status {
+    let repo_s = repo.to_string_lossy().to_string();
+    let out = git(&["-C", &repo_s, "status", "--porcelain=v2", "--branch", "--untracked-files=all"], repo);
+    let mut st = gitstate::parse_status_v2(&out.stdout);
+    st.operation = operation_of(repo);
+    st
+}
+
+/// `ahead`/`behind` counts of `a` relative to `b` (`git rev-list --left-right --count a...b`).
+pub fn divergence(repo: &Path, a: &str, b: &str) -> (u32, u32) {
+    let spec = format!("{a}...{b}");
+    let out = git(&["-C", &repo.to_string_lossy(), "rev-list", "--left-right", "--count", &spec], repo);
+    let mut it = out.stdout.split_whitespace();
+    let ahead = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let behind = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    (ahead, behind)
+}
+
+/// `status_of` as the JSON the CLI and `/api/git` serve.
+pub fn status_json(repo: &Path) -> Json {
+    let st = status_of(repo);
+    let dirty = gitstate::dirty_paths(&st);
+    let conflicts = gitstate::conflict_paths(&st);
+    json!({
+        "repo": repo.to_string_lossy(),
+        "branch": st.branch,
+        "detached": st.detached,
+        "head": st.head,
+        "short": st.head.chars().take(7).collect::<String>(),
+        "upstream": st.upstream,
+        "ahead": st.ahead,
+        "behind": st.behind,
+        "clean": dirty.is_empty(),
+        "dirty": dirty,
+        "dirty_files": st.dirty.iter().map(|d| json!({
+            "code": d.code, "path": d.path, "staged": d.staged, "unstaged": d.unstaged,
+            "untracked": d.untracked, "conflict": d.conflict
+        })).collect::<Vec<_>>(),
+        "conflicts": conflicts,
+        "operation": st.operation,
+    })
+}
+
+/// Unmerged paths in a checkout, from the index; falls back to parsing git's
+/// `CONFLICT (...)` lines when the index has no unmerged entries (e.g. after `am`).
+fn conflict_paths(repo: &Path, out: &Out) -> Vec<String> {
+    let repo_s = repo.to_string_lossy().to_string();
+    let idx: Vec<String> = git(&["-C", &repo_s, "diff", "--name-only", "--diff-filter=U"], repo)
+        .stdout
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+    if !idx.is_empty() {
+        return idx;
+    }
+    gitstate::parse_conflict_lines(&format!("{}{}", out.stdout, out.stderr))
+}
+
+/// A merge/am failure message that names the conflicting files.
+fn merge_failure(prefix: &str, paths: &[String], out: &Out) -> String {
+    let msg = tail(&format!("{}{}", out.stdout, out.stderr), 1200);
+    if paths.is_empty() {
+        format!("{prefix}: {msg}")
+    } else {
+        format!("{prefix} (conflict in {}): {msg}", paths.join(", "))
+    }
+}
+
+/// Result of pushing the gate's local `main`.
+pub enum PushResult {
+    Pushed,
+    /// The merge landed locally but origin refused the push (auth, hook, network).
+    MergedNotPushed(String),
+    /// origin/main moved while the gate worked and merging it conflicted. Local main was reset
+    /// to origin/main so the next task starts clean; the task goes back to the pool.
+    Conflict(String),
+}
+
+/// Push the gate's local `main` to origin. When origin moved while the gate worked (a live
+/// shared repo), merge origin/main and retry once; a conflict is reported by path and local
+/// main is reset to origin/main.
+fn push_main(repo: &Path) -> PushResult {
+    let p = git(&["push", "origin", "HEAD:main"], repo);
+    if p.code == 0 {
+        return PushResult::Pushed;
+    }
+    let kind = gitstate::classify_push(p.code, &format!("{}{}", p.stdout, p.stderr));
+    if kind != "non_fast_forward" {
+        return PushResult::MergedNotPushed(format!("merged locally but push failed: {}", tail(&p.stderr, 800)));
+    }
+    let f = git(&["fetch", "origin", "main"], repo);
+    if f.code != 0 {
+        return PushResult::MergedNotPushed(format!(
+            "merged locally but push failed (fetch origin main: {})",
+            tail(&f.stderr, 800)
+        ));
+    }
+    let m = git(
+        &[
+            "-c",
+            "user.name=lobby",
+            "-c",
+            "user.email=lobby@localhost",
+            "merge",
+            "--no-edit",
+            "-m",
+            "lobby: sync origin main",
+            "FETCH_HEAD",
+        ],
+        repo,
+    );
+    if m.code != 0 {
+        let paths = conflict_paths(repo, &m);
+        let _ = git(&["merge", "--abort"], repo);
+        // Leave local main exactly at origin/main: the task retries on top of the new main.
+        let _ = git(&["reset", "--hard", "FETCH_HEAD"], repo);
+        return PushResult::Conflict(merge_failure("origin/main moved and conflicted with the gate merge", &paths, &m));
+    }
+    let p2 = git(&["push", "origin", "HEAD:main"], repo);
+    if p2.code != 0 {
+        return PushResult::MergedNotPushed(format!("merged locally but push failed: {}", tail(&p2.stderr, 800)));
+    }
+    PushResult::Pushed
+}
+
+fn finish_push(repo: &Path) -> (bool, String) {
+    match push_main(repo) {
+        PushResult::Pushed => (true, String::new()),
+        PushResult::MergedNotPushed(m) => (true, m),
+        PushResult::Conflict(m) => (false, m),
     }
 }
 
@@ -147,11 +308,9 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
         let pf_s = pf.to_string_lossy().to_string();
         let am = git(&["-c", "user.name=lobby", "-c", "user.email=lobby@localhost", "am", "--3way", &pf_s], wt);
         if am.code != 0 {
+            let paths = conflict_paths(wt, &am);
             let _ = git(&["am", "--abort"], wt);
-            return (
-                false,
-                format!("patch did not apply to main: {}", tail(&format!("{}{}", am.stdout, am.stderr), 1200)),
-            );
+            return (false, merge_failure("patch did not apply to main", &paths, &am));
         }
         let changed = split_paths(&git(&["diff", "--name-only", &base, "HEAD"], wt).stdout);
         let outside = touches_cover(&touches, &changed);
@@ -186,14 +345,11 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
             repo,
         );
         if m.code != 0 {
+            let paths = conflict_paths(repo, &m);
             let _ = git(&["merge", "--abort"], repo);
-            return (false, format!("merge failed: {}", tail(&format!("{}{}", m.stdout, m.stderr), 1200)));
+            return (false, merge_failure("merge failed", &paths, &m));
         }
-        let push = git(&["push", "origin", "HEAD:main"], repo);
-        if push.code != 0 {
-            return (true, format!("merged locally but push failed: {}", tail(&push.stderr, 800)));
-        }
-        return (true, String::new());
+        return finish_push(repo);
     }
 
     let branch = t["branch"].as_str().unwrap_or("").to_string();
@@ -246,14 +402,11 @@ fn integrate_inner(app: &App, t: &Json, repo: &Path, tmp: &Path, wt: &Path) -> (
         repo,
     );
     if m.code != 0 {
+        let paths = conflict_paths(repo, &m);
         let _ = git(&["merge", "--abort"], repo);
-        return (false, format!("merge failed: {}", tail(&format!("{}{}", m.stdout, m.stderr), 1200)));
+        return (false, merge_failure("merge failed", &paths, &m));
     }
-    let push = git(&["push", "origin", "HEAD:main"], repo);
-    if push.code != 0 {
-        return (true, format!("merged locally but push failed: {}", tail(&push.stderr, 800)));
-    }
-    (true, String::new())
+    finish_push(repo)
 }
 
 /// Run the lobby `--verify` against current main in a throwaway worktree.

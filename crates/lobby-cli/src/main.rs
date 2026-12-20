@@ -2,6 +2,7 @@
 //! (`build_parser`, lines 2526–2677, and the `cmd_*` functions 1853–2208).
 
 mod client;
+mod gitcmd;
 mod group;
 mod worker;
 
@@ -59,6 +60,48 @@ enum Cmd {
     Work(WorkCliArgs),
     /// ask a group of Hermes profiles one question (auto-selected, effort-scaled, peer asks)
     Group(GroupCliArgs),
+    /// git awareness for the shared repo: status, local-first sync
+    Git(GitCliArgs),
+}
+
+#[derive(Args)]
+struct GitCliArgs {
+    #[command(subcommand)]
+    cmd: GitCmd,
+}
+
+#[derive(Subcommand)]
+enum GitCmd {
+    /// show branch, tracking, ahead/behind, dirty files and conflicts
+    Status(GitStatusCli),
+    /// local-first pull: fetch, keep local edits, fast-forward or rebase, name conflicts
+    Sync(GitSyncCli),
+}
+
+#[derive(Args)]
+struct GitStatusCli {
+    /// git working tree (default: current directory)
+    #[arg(long, default_value = ".")]
+    repo: String,
+    /// print JSON
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Args)]
+struct GitSyncCli {
+    /// git working tree (default: current directory)
+    #[arg(long, default_value = ".")]
+    repo: String,
+    /// remote to fetch the shared branch from
+    #[arg(long, default_value = "origin")]
+    remote: String,
+    /// branch to sync (default: current branch)
+    #[arg(long, default_value = "")]
+    branch: String,
+    /// print JSON
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Args)]
@@ -501,6 +544,28 @@ fn cmd_up(a: UpArgs) -> i32 {
     if url.is_empty() {
         eprintln!("lobby: no origin remote and no --repo-url; workers would have nothing to clone");
         return 2;
+    }
+    {
+        let st = lobby_gate::status_of(&repo);
+        let short: String = st.head.chars().take(7).collect();
+        let track = if st.upstream.is_empty() {
+            "no upstream".to_string()
+        } else {
+            format!("{} +{}/-{}", st.upstream, st.ahead, st.behind)
+        };
+        println!(
+            "[lobby] git: {} @ {} — {track}",
+            if st.detached { "detached HEAD" } else { st.branch.as_str() },
+            if short.is_empty() { "(unborn)" } else { short.as_str() }
+        );
+        if st.behind > 0 {
+            println!(
+                "[lobby] WARNING: this checkout is {} commit(s) behind {} — the gate pushes on top of local main; `lobby git sync --repo {}` first",
+                st.behind,
+                st.upstream,
+                repo.display()
+            );
+        }
     }
     let state = PathBuf::from(shellexpand(&a.state.clone().unwrap_or_else(|| {
         let home = std::env::var("LOBBY_HOME")
@@ -1262,6 +1327,15 @@ fn main() {
         Cmd::Toggle(a) => cmd_toggle(&a),
         Cmd::Work(a) => cmd_work(a),
         Cmd::Group(a) => cmd_group(a),
+        Cmd::Git(a) => match a.cmd {
+            GitCmd::Status(s) => gitcmd::run_status(&gitcmd::GitStatusArgs { repo: s.repo, json: s.json }),
+            GitCmd::Sync(s) => gitcmd::run_sync(&gitcmd::GitSyncArgs {
+                repo: s.repo,
+                remote: s.remote,
+                branch: s.branch,
+                json: s.json,
+            }),
+        },
     };
     let _ = now;
     std::process::exit(code);
@@ -1366,5 +1440,50 @@ mod tests {
         // legacy flags cannot be combined with their --no- counterpart
         assert!(Cli::try_parse_from(["lobby", "up", "--repo", ".", "--brain", "--no-brain"]).is_err());
         assert!(Cli::try_parse_from(["lobby", "up", "--repo", ".", "--auto", "--no-auto"]).is_err());
+    }
+
+    #[test]
+    fn git_cli_parses_status_and_sync() {
+        let cli = Cli::try_parse_from(["lobby", "git", "status", "--repo", "/tmp/x", "--json"]).unwrap();
+        match cli.cmd {
+            Cmd::Git(g) => match g.cmd {
+                GitCmd::Status(s) => {
+                    assert_eq!(s.repo, "/tmp/x");
+                    assert!(s.json);
+                }
+                _ => panic!("expected git status"),
+            },
+            _ => panic!("expected git"),
+        }
+        let cli =
+            Cli::try_parse_from(["lobby", "git", "sync", "--repo", "/tmp/x", "--remote", "up", "--branch", "dev"])
+                .unwrap();
+        match cli.cmd {
+            Cmd::Git(g) => match g.cmd {
+                GitCmd::Sync(s) => {
+                    assert_eq!(s.repo, "/tmp/x");
+                    assert_eq!(s.remote, "up");
+                    assert_eq!(s.branch, "dev");
+                    assert!(!s.json);
+                }
+                _ => panic!("expected git sync"),
+            },
+            _ => panic!("expected git"),
+        }
+        // defaults: current directory, origin, current branch
+        let cli = Cli::try_parse_from(["lobby", "git", "sync"]).unwrap();
+        match cli.cmd {
+            Cmd::Git(g) => match g.cmd {
+                GitCmd::Sync(s) => {
+                    assert_eq!(s.repo, ".");
+                    assert_eq!(s.remote, "origin");
+                    assert_eq!(s.branch, "");
+                }
+                _ => panic!("expected git sync"),
+            },
+            _ => panic!("expected git"),
+        }
+        assert!(Cli::try_parse_from(["lobby", "git"]).is_err());
+        assert!(Cli::try_parse_from(["lobby", "git", "nope"]).is_err());
     }
 }

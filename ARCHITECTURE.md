@@ -9,11 +9,11 @@ board, the host's checkout is the integration target, and HTTP + SSE is the wire
 
 | crate | responsibility |
 |---|---|
-| `crates/lobby-core` | Pure task rules (`norm_touch`, `touches_overlap`, `touches_cover`, `task_conflicts`, `is_junk`), SQLite schema/store, atomic claims + leases + `claim_seq` fencing, snapshots, subprocess-with-timeout |
-| `crates/lobby-gate` | Git integration: throwaway worktrees, `gate_check`, `integrate` (branch and patch paths), touches enforcement, `--no-ff` merge and push, `verify_main`, agent worktrees |
+| `crates/lobby-core` | Pure task rules (`norm_touch`, `touches_overlap`, `touches_cover`, `task_conflicts`, `is_junk`), git state parsing + local-first sync/push decisions (`gitstate`), SQLite schema/store, atomic claims + leases + `claim_seq` fencing, snapshots, subprocess-with-timeout |
+| `crates/lobby-gate` | Git integration: throwaway worktrees, `gate_check`, `integrate` (branch and patch paths), conflict naming, origin-moved push retry/reset, `status_of`/`status_json`, touches enforcement, `--no-ff` merge and push, `verify_main`, agent worktrees |
 | `crates/lobby-brain` | Planner (`run_planner`, `apply_plan`), master brain (`run_brain`, `apply_brain`), auto mode state machine, JSON extraction, integrator and brain threads |
 | `crates/lobby-http` | HTTP + SSE server: canvas page, board/join/claim/submit API, invites, brief (text/link/image), ideas, brain/auto endpoints, `/lobby`, `/repo.bundle` |
-| `crates/lobby-cli` | The `lobby` binary: `up`, client commands, worker loop (`work`) |
+| `crates/lobby-cli` | The `lobby` binary: `up`, client commands, worker loop (`work`), `git status|sync` |
 
 Dependency direction is acyclic: `lobby-core` has no workspace deps; `lobby-gate` and
 `lobby-brain` build on `lobby-core` (and `lobby-gate`); `lobby-http` builds on core/gate/brain;

@@ -63,32 +63,34 @@ fn golden_vectors_match_twin_and_rattle() {
         assert!(rattle.is_some(), "LOBBY_REQUIRE_RATTLE set but no Rattle binary found");
     }
     let twin_bin = std::env::var("LOBBY_TWIN_BIN").ok().filter(|p| !p.is_empty());
-    let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rattle/vectors/policy-v1.tsv");
-    let text = std::fs::read_to_string(&vectors).expect("read vectors");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rattle/vectors");
     let mut n = 0usize;
-    for line in text.lines() {
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+    for name in ["policy-v1.tsv", "git-v1.tsv"] {
+        let text = std::fs::read_to_string(dir.join(name)).expect("read vectors");
+        for line in text.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').collect();
+            assert_eq!(cols.len(), 3, "vector row needs 3 columns: {line}");
+            let req = unescape(cols[0]);
+            let exit: i32 = cols[1].parse().expect("exit code");
+            let want = unescape(cols[2]);
+            assert_eq!(exit, 0);
+            let got = respond_bytes(req.as_bytes());
+            assert_eq!(got, want, "twin mismatch on {req:?}");
+            if let Some(p) = &rattle {
+                let r = run_bin(p, req.as_bytes());
+                assert_eq!(r, want, "rattle mismatch on {req:?}");
+            }
+            if let Some(p) = &twin_bin {
+                let t = run_bin(p, req.as_bytes());
+                assert_eq!(t, want, "twin binary mismatch on {req:?}");
+            }
+            n += 1;
         }
-        let cols: Vec<&str> = line.split('\t').collect();
-        assert_eq!(cols.len(), 3, "vector row needs 3 columns: {line}");
-        let req = unescape(cols[0]);
-        let exit: i32 = cols[1].parse().expect("exit code");
-        let want = unescape(cols[2]);
-        assert_eq!(exit, 0);
-        let got = respond_bytes(req.as_bytes());
-        assert_eq!(got, want, "twin mismatch on {req:?}");
-        if let Some(p) = &rattle {
-            let r = run_bin(p, req.as_bytes());
-            assert_eq!(r, want, "rattle mismatch on {req:?}");
-        }
-        if let Some(p) = &twin_bin {
-            let t = run_bin(p, req.as_bytes());
-            assert_eq!(t, want, "twin binary mismatch on {req:?}");
-        }
-        n += 1;
     }
-    assert!(n >= 140, "only {n} vectors read");
+    assert!(n >= 160, "only {n} vectors read");
     eprintln!("golden vectors: {n} rows; twin_bin={} rattle={}", twin_bin.is_some(), rattle.is_some());
 }
 

@@ -4,12 +4,18 @@ Cargo keeps integration tests beside the crate they exercise, so the runnable te
 
 - `crates/lobby-core/tests/tasks_golden.rs` — 6 golden-vector parity tests against
   `golden/tasks_vectors.json` (captured from the Python original).
-- `crates/lobby-core` / `lobby-gate` / `lobby-http` / `lobby-cli` / `lobby-brain` — 16 unit tests
-  (6 in `lobby-core` for task rules and profile resolution, 10 in `lobby-cli` for `group ask`
-  scoring, user-scaled selection and effort, ASK parsing, verdict parsing, brief cap, fast mode,
-  discovery and receipts).
-- `crates/lobby-cli/tests/lobby_it.rs` — 11 end-to-end scenarios driving the real `lobby` binary
-  over HTTP against throwaway bare origins, checkouts and state dirs. Shared harness:
+- `crates/lobby-core` / `lobby-gate` / `lobby-http` / `lobby-cli` / `lobby-brain` — 34 unit
+  tests (20 in `lobby-core`: task rules, profile resolution, the `TOUCH1`/`GIT1` wire and
+  `gitstate` parsing/local-first sync/push decisions; 14 in `lobby-cli`: `group ask` scoring,
+  user-scaled selection and effort, ASK parsing, verdict parsing, brief cap, fast mode,
+  discovery, receipts, and the `git` CLI parse).
+- `crates/lobby-core/tests/rattle_vectors.rs` + `rattle_differential.rs` — 3 Rattle core tests:
+  187 pinned vectors (162 `TOUCH1` + 25 `GIT1`) through the twin, the twin binary and the Rattle
+  binary, plus a 1200-case differential sweep.
+- `crates/lobby-cli/tests/lobby_it.rs` — 22 end-to-end scenarios driving the real `lobby` binary
+  over HTTP against throwaway bare origins, checkouts and state dirs, including 4 git-awareness
+  scenarios (`lobby git status|sync` local-first/conflict/rebase, `/api/git` + page chip, gate
+  conflict on a moved origin and requeued retry). Shared harness:
   `crates/lobby-cli/tests/common/mod.rs`.
 - `crates/lobby-cli/tests/group_it.rs` — 8 `lobby group ask` scenarios driving the real binary
   against a throwaway `~/.hermes` and a fake `hermes` shell script: relevance selection,

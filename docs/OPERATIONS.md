@@ -72,3 +72,9 @@ profile, for example `--profile repo-engineer`; Hermes is called as
   it spends an attempt.
 - Inspect the board with `lobby status --lobby URL` or `GET /api/state`. The DB is plain SQLite
   and readable by either the Rust binary or the reference Python client.
+- A task bounced with `merge failed (conflict in <paths>)` or `origin/main moved and conflicted
+  with the gate merge (conflict in <paths>)` leaves the host checkout at `origin/main` and clean;
+  `lobby requeue --task N` and a worker retry start on the new main. A member clone that is
+  behind, has local edits, or has conflicts: `lobby git status --repo DIR [--json]` then
+  `lobby git sync --repo DIR [--json]` (local-first; conflicting paths are named, local copies
+  stay in the stash).

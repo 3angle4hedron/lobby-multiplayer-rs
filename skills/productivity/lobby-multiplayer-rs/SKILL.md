@@ -24,6 +24,16 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
   `hermes -p NAME chat -q "<prompt>" -Q`. `--exec` swaps Hermes for a shell stub (tests). The
   worker claims a task, works in a private git worktree, heartbeats the claim (`claim_seq`
   fence), checks touches, commits, pushes the branch or submits a patch, then lets the gate merge.
+- Git awareness: `lobby git status --repo DIR [--json]` (branch, HEAD, upstream, ahead/behind,
+  changed paths with conflict flags, unmerged paths, in-progress operation); `lobby git sync
+  --repo DIR [--remote origin] [--branch B] [--json]` is a local-first pull: fetch, keep local
+  edits, stash only the paths upstream also changed (`git stash push -u -- <paths>`), fast-forward
+  or rebase, pop the stash back and name conflicting paths (local copy stays in the stash; exit 0
+  synced/up to date, 1 blocked/conflict, 2 bad repo/fetch). `lobby up` prints the checkout's git
+  state and warns when behind; `GET /api/git` (member token) and the page header chip show the
+  live state. A worker's non-fast-forward push rebases once on the new `main`; the gate names
+  merge/`am` conflict paths and, if `origin/main` moved, merges it and retries the push once —
+  on conflict it resets local `main` to `origin/main` and bounces the task.
 - Add work: `lobby task --lobby URL --token T --title T --spec - --touches a,b [--accept CMD]
   [--deps 1,2]`; `lobby plan --lobby URL --token T [--profile NAME]` asks the host's planner;
   `lobby status` prints the board; `lobby requeue --task N` unblocks; `lobby room --last 20` /
@@ -64,8 +74,10 @@ The Python original (`~/projects/lobby-multiplayer`, `skills/lobby-multiplayer/s
 ## Build and verify
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace` → 34 tests (6 golden parity, 13 unit, 15 integration: 11 lobby + 4
-  group ask against a fake `hermes`).
+  `cargo test --workspace` → 73 tests (6 golden parity, 34 unit, 3 Rattle core, 30 integration:
+  22 lobby incl. 4 git-awareness + 8 group ask against a fake `hermes`). Rattle core:
+  `bash rattle/check.sh` (187 pinned vectors on the `TOUCH1` + `GIT1` wires, 1200-case
+  differential sweep).
 - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items` builds the docs clean.
 - `LOBBY_BIN=target/release/lobby sh examples/demo.sh` is the no-model end-to-end proof
   (host → join → task → worker → merge).

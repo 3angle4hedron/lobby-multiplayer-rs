@@ -22,11 +22,11 @@ argparse/main 2526–2677.
 
 | crate | holds |
 |---|---|
-| `lobby-core` | task rules (touch normalise/overlap/junk/cover/conflict), board + claims (SQLite via `rusqlite`), lease/reap, snapshots, `App` shared state, subprocess-with-timeout |
-| `lobby-gate` | git integration: worktree, `gate_check`, `integrate` (branch + patch), touches enforcement, junk filtering, verify exit-0 rule, `verify_main`, agent worktrees |
+| `lobby-core` | task rules (touch normalise/overlap/junk/cover/conflict), git state parser + local-first sync/push decisions (`gitstate`), board + claims (SQLite via `rusqlite`), lease/reap, snapshots, `App` shared state, subprocess-with-timeout |
+| `lobby-gate` | git integration: worktree, `gate_check`, `integrate` (branch + patch), conflict naming, origin-moved push retry/reset, `status_of`/`status_json`, touches enforcement, junk filtering, verify exit-0 rule, `verify_main`, agent worktrees |
 | `lobby-http` | HTTP + SSE server (tiny_http), all routes, invite tokens, host token, brief images, `/lobby` binary, `/repo.bundle`, page |
 | `lobby-brain` | planner / brain / auto loops, JSON extraction, agent-CLI calls, integrator + brain threads |
-| `lobby-cli` | bin `lobby` (`up/join/work/task/plan/invite/brief/idea/brain/auto-resume/note/say/room/requeue/status`) + worker, integration suite |
+| `lobby-cli` | bin `lobby` (`up/join/work/task/plan/invite/brief/idea/brain/auto-resume/note/say/room/requeue/status` + Rust extension `git status|sync`) + worker, integration suite |
 
 ## CLI parity
 
@@ -63,6 +63,12 @@ Routes match `make_handler` except the deliberate binary swap below:
    helpers call it instead of `python3 lobby.py`.
 3. The desktop plugin is not ported; the server page covers the same join/invite/brief/idea/
    board/auto UI.
+4. Git awareness is a Rust extension, not in the Python original: `lobby git status|sync`
+   (local-first pull with conflict naming), `GET /api/git` (member token), the page git chip,
+   the `lobby up` git line, a worker rebase-on-moved-main retry, and gate conflict naming with
+   origin-moved retry/reset. The pure decisions live in `lobby-core::gitstate` and the Rattle
+   core (`GIT1` wire, `rattle/vectors/git-v1.tsv`); the task rules and all Python-parity
+   paths are unchanged.
 
 ## Golden vectors
 

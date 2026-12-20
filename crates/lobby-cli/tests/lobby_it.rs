@@ -1260,3 +1260,250 @@ fn page_and_status_expose_the_toggles() {
     assert!(status.contains("master brain: ON"), "{status}");
     assert!(status.contains("auto mode: ON"), "{status}");
 }
+
+fn json_out(out: &std::process::Output) -> Json {
+    serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).unwrap_or_else(|e| {
+        panic!("bad JSON ({e}): {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    })
+}
+
+fn clone_other(root: &std::path::Path, origin: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let other = root.join(name);
+    git_ok(root, &["clone", "-q", "-b", "main", origin.to_str().unwrap(), other.to_str().unwrap()]);
+    git_ok(&other, &["config", "user.name", name]);
+    git_ok(&other, &["config", "user.email", &format!("{name}@{name}")]);
+    other
+}
+
+#[test]
+fn git_status_and_local_first_sync_cli() {
+    let t = TempDir::new("git-sync");
+    let (origin, checkout) = seed_repo(&t.path);
+
+    // Status of the shared checkout: clean main tracking origin/main.
+    let out = cli(&t.path, &["git", "status", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert!(out.status.success(), "status failed: {}", String::from_utf8_lossy(&out.stderr));
+    let st = json_out(&out);
+    assert_eq!(st["branch"], "main");
+    assert_eq!(st["clean"], true);
+    assert_eq!(st["upstream"], "origin/main");
+    assert_eq!(st["detached"], false);
+    assert!(!st["short"].as_str().unwrap().is_empty());
+    assert_eq!(st["conflicts"], json!([]));
+
+    // Another member pushes to origin/main: README.md (tracked) and new files a.txt, b.txt.
+    let other = clone_other(&t.path, &origin, "other");
+    std::fs::write(other.join("README.md"), "upstream readme\n").unwrap();
+    std::fs::write(other.join("a.txt"), "upstream a\n").unwrap();
+    std::fs::write(other.join("b.txt"), "upstream b\n").unwrap();
+    git_ok(&other, &["add", "README.md", "a.txt", "b.txt"]);
+    git_ok(&other, &["commit", "-qm", "upstream readme a b"]);
+    git_ok(&other, &["push", "-q", "origin", "main"]);
+
+    // Local-first: an edit to README.md (tracked, upstream also changed it), a new b.txt
+    // (upstream also adds it) and an untracked local.txt upstream never touches.
+    std::fs::write(checkout.join("README.md"), "local readme\n").unwrap();
+    std::fs::write(checkout.join("b.txt"), "local b\n").unwrap();
+    std::fs::write(checkout.join("local.txt"), "local only\n").unwrap();
+
+    let out = cli(&t.path, &["git", "sync", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert_eq!(out.status.code(), Some(1), "expected a conflict exit: {}", String::from_utf8_lossy(&out.stdout));
+    let j = json_out(&out);
+    assert_eq!(j["action"], "fast_forward");
+    assert_eq!(j["ok"], false);
+    assert_eq!(j["behind"], 1);
+    assert_eq!(j["needed"], json!(["a.txt"]));
+    assert_eq!(j["conflicts"], json!(["README.md", "b.txt"]));
+    assert_eq!(j["conflict_paths"], json!(["README.md", "b.txt"]));
+    assert_eq!(j["stashed"], json!(["README.md", "b.txt"]));
+    assert!(j["message"].as_str().unwrap().contains("README.md"), "{j}");
+
+    // The upstream-only file was synced; the local-only file is untouched; README.md keeps
+    // both sides as markers; b.txt is upstream's copy and the local copy stays in the stash.
+    assert_eq!(std::fs::read_to_string(checkout.join("a.txt")).unwrap().trim(), "upstream a");
+    assert_eq!(std::fs::read_to_string(checkout.join("local.txt")).unwrap().trim(), "local only");
+    let r = std::fs::read_to_string(checkout.join("README.md")).unwrap();
+    assert!(r.contains("<<<<<<<") && r.contains("local readme") && r.contains("upstream readme"), "{r}");
+    assert_eq!(std::fs::read_to_string(checkout.join("b.txt")).unwrap().trim(), "upstream b");
+    let stashes = String::from_utf8_lossy(&git(&checkout, &["stash", "list"]).stdout).to_string();
+    assert!(stashes.contains("lobby git sync"), "{stashes}");
+    let saved =
+        String::from_utf8_lossy(&git(&checkout, &["stash", "show", "-p", "--include-untracked", "stash@{0}"]).stdout)
+            .to_string();
+    assert!(saved.contains("local b") && saved.contains("local readme"), "{saved}");
+
+    // Status reports the conflict live, and a second sync is blocked until it is resolved.
+    let out = cli(&t.path, &["git", "status", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert!(out.status.success());
+    let st = json_out(&out);
+    assert_eq!(st["conflicts"], json!(["README.md"]));
+    assert_eq!(st["clean"], false);
+    let out = cli(&t.path, &["git", "sync", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let j = json_out(&out);
+    assert_eq!(j["action"], "blocked");
+    assert!(j["message"].as_str().unwrap().contains("unresolved conflicts: README.md"), "{j}");
+}
+
+#[test]
+fn git_sync_rebases_clean_and_reports_untracked_conflict() {
+    let t = TempDir::new("git-rebase");
+    let (origin, checkout) = seed_repo(&t.path);
+    let other = clone_other(&t.path, &origin, "other");
+
+    // A local commit in the checkout, and a disjoint upstream commit on origin/main.
+    std::fs::write(checkout.join("c.txt"), "local c\n").unwrap();
+    git_ok(&checkout, &["add", "c.txt"]);
+    git_ok(&checkout, &["-c", "user.name=c", "-c", "user.email=c@c", "commit", "-qm", "local c"]);
+    std::fs::write(other.join("extra.txt"), "upstream extra\n").unwrap();
+    git_ok(&other, &["add", "extra.txt"]);
+    git_ok(&other, &["commit", "-qm", "upstream extra"]);
+    git_ok(&other, &["push", "-q", "origin", "main"]);
+
+    let out = cli(&t.path, &["git", "sync", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert!(
+        out.status.success(),
+        "rebase sync: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let j = json_out(&out);
+    assert_eq!(j["ok"], true);
+    assert_eq!(j["action"], "rebase");
+    assert_eq!(j["ahead"], 1);
+    assert_eq!(j["behind"], 1);
+    assert_eq!(j["needed"], json!(["extra.txt"]), "local-only files are not listed as upstream changes: {j}");
+    assert_eq!(j["stashed"], json!([]));
+    assert_eq!(std::fs::read_to_string(checkout.join("extra.txt")).unwrap().trim(), "upstream extra");
+    assert_eq!(std::fs::read_to_string(checkout.join("c.txt")).unwrap().trim(), "local c");
+    let log = String::from_utf8_lossy(&git(&checkout, &["log", "--oneline"]).stdout).to_string();
+    assert!(log.contains("local c") && log.contains("upstream extra"), "{log}");
+
+    // An untracked local file that upstream also adds: kept in the stash, no markers.
+    std::fs::write(checkout.join("new.txt"), "mine\n").unwrap();
+    std::fs::write(other.join("new.txt"), "theirs\n").unwrap();
+    git_ok(&other, &["add", "new.txt"]);
+    git_ok(&other, &["commit", "-qm", "upstream new"]);
+    git_ok(&other, &["push", "-q", "origin", "main"]);
+
+    let out = cli(&t.path, &["git", "sync", "--repo", checkout.to_str().unwrap(), "--json"]);
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stdout));
+    let j = json_out(&out);
+    assert_eq!(j["ok"], false);
+    // The earlier local commit is still ahead, so the sync rebases rather than fast-forwards.
+    assert_eq!(j["action"], "rebase");
+    assert_eq!(j["conflict_paths"], json!(["new.txt"]));
+    assert_eq!(j["stashed"], json!(["new.txt"]));
+    assert_eq!(std::fs::read_to_string(checkout.join("new.txt")).unwrap().trim(), "theirs");
+    let stashes = String::from_utf8_lossy(&git(&checkout, &["stash", "list"]).stdout).to_string();
+    assert!(stashes.contains("lobby git sync"), "{stashes}");
+}
+
+#[test]
+fn git_api_live_awareness_and_page() {
+    let t = TempDir::new("git-api");
+    let (_origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30"]);
+
+    // Members only: the endpoint exposes the host's repo path.
+    let (st, _) = get_json(&format!("{}/api/git", lobby.base));
+    assert_eq!(st, 401);
+
+    let token = join(&lobby.base, "zoe");
+    let (st, g) = get_auth_json(&format!("{}/api/git", lobby.base), &token);
+    assert_eq!(st, 200, "{g}");
+    assert_eq!(g["branch"], "main");
+    assert_eq!(g["clean"], true);
+    assert_eq!(g["detached"], false);
+    assert_eq!(g["conflicts"], json!([]));
+    assert_eq!(g["operation"], "");
+    assert!(!g["short"].as_str().unwrap().is_empty());
+
+    // Live: a local change on the host checkout shows up on the next call.
+    std::fs::write(checkout.join("live.txt"), "x\n").unwrap();
+    let (st, g) = get_auth_json(&format!("{}/api/git", lobby.base), &token);
+    assert_eq!(st, 200, "{g}");
+    assert_eq!(g["clean"], false);
+    assert_eq!(g["dirty"], json!(["live.txt"]));
+
+    // The page carries the git chip and fetches the endpoint.
+    let (st, html) = get(&format!("{}/", lobby.base));
+    assert_eq!(st, 200);
+    assert!(html.contains("id=\"git\""), "page is missing the git chip");
+    assert!(html.contains("/api/git"), "page does not fetch /api/git");
+    assert!(html.contains("refreshGit"), "page does not refresh git awareness");
+
+    // `lobby up` prints the repo's git state.
+    let log = lobby.log_text();
+    assert!(log.contains("[lobby] git: main @"), "{log}");
+}
+
+#[test]
+fn gate_reports_conflict_when_origin_moves_and_retries_clean() {
+    let t = TempDir::new("gate-move");
+    let (origin, checkout) = seed_repo(&t.path);
+    let lobby = start_lobby(&t.path, &checkout, &["--verify", "true", "--lease", "30", "--max-attempts", "1"]);
+    let token = join(&lobby.base, "zoe");
+    let other = clone_other(&t.path, &origin, "other");
+
+    // The worker's executor pushes an external commit to x.txt on origin/main while the task
+    // runs; the gate merges the task locally and its push is then non-fast-forward.
+    let stub = t.path.join("push-other.sh");
+    std::fs::write(
+        &stub,
+        format!(
+            "#!/bin/sh\nset -e\necho external > '{o}/x.txt'\ngit -C '{o}' add x.txt\ngit -C '{o}' commit -qm external\ngit -C '{o}' push -q origin main\necho worker > x.txt\n",
+            o = other.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let (st, _) = add_task(
+        &lobby.base,
+        &token,
+        json!({"title": "write x", "spec": "write x.txt", "touches": ["x.txt"], "accept": "test -f x.txt"}),
+    );
+    assert_eq!(st, 200);
+    let out = work_once(&t.path, &lobby.base, &token, "zoe-1", &["--exec", &format!("sh {}", stub.display())]);
+    assert!(
+        out.status.success(),
+        "worker: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        wait_state(&lobby.base, 1, "blocked", 15000),
+        "expected the gate to bounce the task on conflict, got {:?}: {}",
+        task_state(&lobby.base, 1),
+        lobby.log_text()
+    );
+    let last = task(&lobby.base, 1)["last_error"].as_str().unwrap_or("").to_string();
+    assert!(last.contains("conflict in x.txt"), "{last}");
+    assert!(last.contains("origin/main moved"), "{last}");
+    // The external commit is intact on origin and the host checkout was reset to it, clean.
+    assert_eq!(std::fs::read_to_string(checkout.join("x.txt")).unwrap().trim(), "external");
+    let porcelain = String::from_utf8_lossy(&git(&checkout, &["status", "--porcelain"]).stdout).to_string();
+    assert!(porcelain.trim().is_empty(), "checkout not clean after conflict: {porcelain}");
+    let origin_log = String::from_utf8_lossy(&git(&origin, &["log", "--oneline", "main"]).stdout).to_string();
+    assert!(origin_log.contains("external"), "{origin_log}");
+
+    // Requeue: the retry lands cleanly on top of the moved main.
+    let out = cli_ok(&t.path, &["requeue", "--lobby", &lobby.base, "--token", &token, "--task", "1"]);
+    assert!(out.contains("back in the pool"), "{out}");
+    let out = work_once(&t.path, &lobby.base, &token, "zoe-2", &["--exec", "echo retry > x.txt"]);
+    assert!(
+        out.status.success(),
+        "worker retry: {}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(wait_state(&lobby.base, 1, "merged", 15000), "retry did not merge: {}", lobby.log_text());
+    assert_eq!(std::fs::read_to_string(checkout.join("x.txt")).unwrap().trim(), "retry");
+    let origin_log = String::from_utf8_lossy(&git(&origin, &["log", "--oneline", "main"]).stdout).to_string();
+    assert!(origin_log.contains("lobby #1: write x"), "{origin_log}");
+}
