@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Report a security problem
-    url: https://github.com/Hermes-cli-rs/lobby-multiplayer-rs/security/advisories/new
+    url: https://github.com/Lobotomy-Labs/lobby-multiplayer-rs/security/advisories/new
     about: Report vulnerabilities privately, not in a public issue (see SECURITY.md).
