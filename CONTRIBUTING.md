@@ -104,7 +104,7 @@ gh pr create --repo Lobotomy-Labs/lobby-multiplayer-rs --base main --fill
   (next tagged version); see
   [community-build-rs](https://github.com/Lobotomy-Labs/community-build-rs) and the
   *Community loop* section of
-  [HOW-IT-WORKS.md](https://github.com/Lobotomy-Labs/hermes-stack/blob/main/HOW-IT-WORKS.md).
+  [HOW-IT-WORKS.md](https://github.com/Lobotomy-Labs/lobotomy-stack/blob/main/HOW-IT-WORKS.md).
 - **After merge:** a release is tagged `vX.Y.Z` (matching `Cargo.toml`), the release workflow
   builds artifacts + `SHA256SUMS` and publishes the GitHub release automatically.
 - **Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). **Security:** report privately, see
