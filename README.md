@@ -513,10 +513,11 @@ LOBBY_BIN=target/release/lobby sh examples/demo.sh
 RATTLE_HOME=~/.local/share/rattle-toolchain/rattle-main/rattle bash rattle/check.sh
 ```
 
-48 tests: 6 golden-vector parity, 13 unit (11 in `lobby-core`, 2 for the `TOUCH1` wire), 2 Rattle
-core (162 pinned vectors, 1200-case differential against the twin and Rattle binaries), 26
-integration scenarios that drive the real binary (18 lobby scenarios, 8 for `lobby group ask`
-against a fake `hermes`). The Rattle core is in [rattle/README.md](rattle/README.md).
+61 tests: 6 golden-vector parity, 26 unit (13 in `lobby-brain`, 13 in `lobby-core` including 2
+for the `TOUCH1` wire), 3 Rattle core (162 pinned vectors, 1200-case differential against the
+twin and Rattle binaries), 26 integration scenarios that drive the real binary (18 lobby
+scenarios, 8 for `lobby group ask` against a fake `hermes`). The Rattle core is in
+[rattle/README.md](rattle/README.md).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
 [`.github/workflows/audit.yml`](.github/workflows/audit.yml) runs `cargo audit` weekly and on
