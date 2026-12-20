@@ -46,7 +46,7 @@ The binary serves itself at `/lobby`, so a joiner downloads the host's current b
 
 ### Linux
 
-From the [latest release](https://github.com/Hermes-cli-rs/lobby-multiplayer-rs/releases/latest),
+From the [latest release](https://github.com/Lobotomy-Labs/lobby-multiplayer-rs/releases/latest),
 download `lobby-v0.1.0-x86_64-linux` and `SHA256SUMS.txt`, check and install:
 
 ```sh
