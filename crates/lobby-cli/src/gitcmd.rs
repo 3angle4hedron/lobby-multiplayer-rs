@@ -188,9 +188,15 @@ pub fn run_sync(a: &GitSyncArgs) -> i32 {
             let label = if rebase { "rebase" } else { "fast_forward" };
             let mut stashed = false;
             if !stash.is_empty() {
+                // An explicit identity: `git stash` writes commits and must work on a machine
+                // with no global git user configured (CI runners, fresh accounts).
                 let mut args: Vec<String> = vec![
                     "-C".into(),
                     repo_s.clone(),
+                    "-c".into(),
+                    "user.name=lobby".into(),
+                    "-c".into(),
+                    "user.email=bot@lobby.local".into(),
                     "stash".into(),
                     "push".into(),
                     "-u".into(),
@@ -211,7 +217,19 @@ pub fn run_sync(a: &GitSyncArgs) -> i32 {
                 stashed = true;
             }
             let move_out = if rebase {
-                git(&["-C", &repo_s, "rebase", "FETCH_HEAD"], &repo)
+                git(
+                    &[
+                        "-C",
+                        &repo_s,
+                        "-c",
+                        "user.name=lobby",
+                        "-c",
+                        "user.email=bot@lobby.local",
+                        "rebase",
+                        "FETCH_HEAD",
+                    ],
+                    &repo,
+                )
             } else {
                 git(&["-C", &repo_s, "merge", "--ff-only", "FETCH_HEAD"], &repo)
             };
@@ -222,7 +240,10 @@ pub fn run_sync(a: &GitSyncArgs) -> i32 {
                 }
                 if stashed {
                     // put the local edits back so the tree is exactly as the user left it
-                    let _ = git(&["-C", &repo_s, "stash", "pop"], &repo);
+                    let _ = git(
+                        &["-C", &repo_s, "-c", "user.name=lobby", "-c", "user.email=bot@lobby.local", "stash", "pop"],
+                        &repo,
+                    );
                 }
                 if paths.is_empty() {
                     paths = stash.clone();
@@ -231,16 +252,28 @@ pub fn run_sync(a: &GitSyncArgs) -> i32 {
                 out["action"] = json!(label);
                 out["conflict_paths"] = json!(paths);
                 out["stashed"] = json!(if stashed { stash.clone() } else { Vec::<String>::new() });
-                out["message"] = json!(format!(
-                    "{} of {branch} conflicted with local work in: {}",
-                    if rebase { "rebase" } else { "fast-forward" },
-                    if paths.is_empty() { "(unknown path)".to_string() } else { paths.join(", ") }
-                ));
+                let detail = lobby_gate::tail(&format!("{}{}", move_out.stdout, move_out.stderr), 400);
+                out["message"] = json!(if paths.is_empty() {
+                    format!(
+                        "{} of {branch} failed: {}",
+                        if rebase { "rebase" } else { "fast-forward" },
+                        if detail.is_empty() { "unknown error".to_string() } else { detail }
+                    )
+                } else {
+                    format!(
+                        "{} of {branch} conflicted with local work in: {}",
+                        if rebase { "rebase" } else { "fast-forward" },
+                        paths.join(", ")
+                    )
+                });
                 return sync_result(a, &repo, &branch, &remote, out, 1);
             }
             let mut pop_conflicts: Vec<String> = Vec::new();
             if stashed {
-                let pop = git(&["-C", &repo_s, "stash", "pop"], &repo);
+                let pop = git(
+                    &["-C", &repo_s, "-c", "user.name=lobby", "-c", "user.email=bot@lobby.local", "stash", "pop"],
+                    &repo,
+                );
                 if pop.code != 0 {
                     pop_conflicts = conflict_list(&repo, &format!("{}{}", pop.stdout, pop.stderr));
                     // An untracked local file that upstream also added is not an unmerged index
