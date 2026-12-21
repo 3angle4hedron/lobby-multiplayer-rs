@@ -13,7 +13,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/Lobotomy-Labs/lobby-multiplayer-rs/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Lobotomy-Labs/lobby-multiplayer-rs/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue?style=flat-square)](#license)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-9aa7b4?style=flat-square)](https://www.rust-lang.org)
-[![Hermes](https://img.shields.io/badge/for-Hermes%20Agent-8a5cf6?style=flat-square)](https://hermes-agent.nousresearch.com/docs)
+[![Lobotomy Labs](https://img.shields.io/badge/for-Lobotomy Labs%20Agent-8a5cf6?style=flat-square)](https://lobotomy-agent.nousresearch.com/docs)
 [![SQLite](https://img.shields.io/badge/board-SQLite-0f80cc?style=flat-square&logo=sqlite&logoColor=white)](https://sqlite.org)
 [![version](https://img.shields.io/badge/version-0.1.0-informational?style=flat-square)](https://github.com/Lobotomy-Labs/lobby-multiplayer-rs/releases/latest)
 
@@ -25,11 +25,11 @@
 
 ## What this part is
 
-**What:** Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Hermes profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt. Supports until-done council rounds with chair VERDICT/GAPS/NEXT, a capped shared brief and round/token/time caps.
+**What:** Multi-agent build board over a shared git checkout: SQLite task cards, atomic claims, fenced worktrees, one gate to main, and lobby group ask which scores Lobotomy Labs profiles without an LLM, runs the relevant ones in parallel, routes ASK lines and chairs a synthesis with a receipt. Supports until-done council rounds with chair VERDICT/GAPS/NEXT, a capped shared brief and round/token/time caps.
 **Why:** Lets several bots, possibly on different machines, build one repo without colliding files, re-running checks or hand-merging branches.
 **Interfaces:** CLI `lobby up --repo DIR --goal TEXT --verify CMD [--host HOST --port 8787]`, `lobby work --lobby URL --token TOKEN --bot NAME`, `lobby group ask --question TEXT [--profiles LIST|all] [--users N] [--max-profiles N] [--effort auto|low|medium|high] [--json]`, `lobby group ask --dry-run --question TEXT`, `lobby group ask --until-done --done TEXT --max-rounds N --budget-tokens N --digest-chars N --fast --max-seconds N`; HTTP `http://HOST:8787/lobby`, `http://HOST:8787/api/events (SSE board events)`; plugins agent skill lobby-multiplayer-rs
 **Health:** `lobby --version && lobby group ask --dry-run --question ping`
-**Depends on:** none · **Used by:** lobby-hub-rs, powerkit-android, hermes-powerkit · self-description: `stack-part.json`
+**Depends on:** none · **Used by:** lobby-hub-rs, powerkit-android, lobotomy-powerkit · self-description: `stack-part.json`
 
 
 <!-- STACK:AUTO:START stack -->
@@ -42,12 +42,12 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 
 | Part | Role |
 |---|---|
-| [hermes-powerkit](https://github.com/Lobotomy-Labs/hermes-powerkit) | setup and control plane |
-| [littlebit-hermes-rs](https://github.com/Lobotomy-Labs/littlebit-hermes-rs) | local skill runtime and tiny models |
+| [lobotomy-powerkit](https://github.com/Lobotomy-Labs/lobotomy-powerkit) | setup and control plane |
+| [littlebit-lobotomy-rs](https://github.com/Lobotomy-Labs/littlebit-lobotomy-rs) | local skill runtime and tiny models |
 | [lobby-multiplayer-rs](https://github.com/Lobotomy-Labs/lobby-multiplayer-rs) | multi-agent build board and group council |
 | [free-council-rs](https://github.com/Lobotomy-Labs/free-council-rs) | free LLM tracker, key page and councils |
 | [lobby-hub-rs](https://github.com/Lobotomy-Labs/lobby-hub-rs) | group-question HTTP hub |
-| [hermes-tui-rs](https://github.com/Lobotomy-Labs/hermes-tui-rs) | terminal front-end |
+| [lobotomy-tui-rs](https://github.com/Lobotomy-Labs/lobotomy-tui-rs) | terminal front-end |
 | [researcher-loop-rs](https://github.com/Lobotomy-Labs/researcher-loop-rs) | free research worker feeding LittleBit |
 | [audit-agent-rs](https://github.com/Lobotomy-Labs/audit-agent-rs) | repo and stack audit CLI |
 | [powerkit-android](https://github.com/Lobotomy-Labs/powerkit-android) | one-click hub and Android app |
@@ -62,11 +62,11 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 | secure-tree-rs | repo inventory, git-bundle backup, restore proof, encrypted single-repo snapshot and GitHub hardening CLI + skill |
 | ciphersphere-rs | encrypted messaging core: identities, sealed envelopes, encrypted group state, local blind relay |
 | ballast-rs | investor toolkit: measured strategies, portfolio sizing and drift, bootstrap projections, risk quiz, live quotes |
-| jarvis-vr-rs | voice assistant core, VR client protocol hub and installable WebXR app for Hermes |
+| jarvis-vr-rs | voice assistant core, VR client protocol hub and installable WebXR app for Lobotomy Labs |
 | demiurge-rs | Demiurge studio core (Rust): requests, kinds, measured gate, pricing, catalogue, storefront serve/export, egui floor window |
 | announce-rs | release announcer for X and LinkedIn |
 | oldpy-rs | parity smoke test |
-| hermes-port-rs | port a machine's prior AI setup into Hermes — scan, plan, safe apply, Rust rebuild plans |
+| lobotomy-port-rs | port a machine's prior AI setup into Lobotomy Labs — scan, plan, safe apply, Rust rebuild plans |
 | [artbridge-rs](https://github.com/Lobotomy-Labs/artbridge-rs) | bridge and control client for 19 installed design apps |
 | [token-spend-rs](https://github.com/Lobotomy-Labs/token-spend-rs) | token cost and spend analysis |
 | [errfix-rs](https://github.com/Lobotomy-Labs/errfix-rs) | report errors and fix them |
@@ -74,8 +74,8 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 | [lane-router-rs](https://github.com/Lobotomy-Labs/lane-router-rs) | lane router: work category -> model chain, reasoning effort, fallback and picker |
 | [dag-run-rs](https://github.com/Lobotomy-Labs/dag-run-rs) | DAG node runs: goal -> graph of nodes, parallel ready nodes, write-scope isolation, repair and verify |
 | [skill-router-rs](https://github.com/Lobotomy-Labs/skill-router-rs) | skill router: index the shared skill library and route a task to the expert skills that fit |
-| hermes-parity-rs | parity agent group: capability snapshot, parity matrix across every Hermes version, per-version builder agents, check/build/release, timer |
-| [hermes-backup-rs](https://github.com/Lobotomy-Labs/hermes-backup-rs) | profile backup, verify and restore |
+| lobotomy-parity-rs | parity agent group: capability snapshot, parity matrix across every Lobotomy Labs version, per-version builder agents, check/build/release, timer |
+| [lobotomy-backup-rs](https://github.com/Lobotomy-Labs/lobotomy-backup-rs) | profile backup, verify and restore |
 | [skill-review-rs](https://github.com/Lobotomy-Labs/skill-review-rs) | skill revision review, approve, rollback, protect |
 | [gateway-trust-rs](https://github.com/Lobotomy-Labs/gateway-trust-rs) | gateway TLS pinning and credential hygiene audit |
 | [context-meter-rs](https://github.com/Lobotomy-Labs/context-meter-rs) | chat context usage estimate and compaction planner |
@@ -89,7 +89,7 @@ Everything is Rust: one binary per job, egui for GUIs, no Python/Node runtimes i
 
 ## About
 
-You have a repository and a group of Hermes bots — yours and other people's — that can each
+You have a repository and a group of Lobotomy Labs bots — yours and other people's — that can each
 write code. Getting them to work on the same checkout is the hard part. Two bots edit the same
 file. One pushes while another's tests fail. A third person's work sits on a branch nobody
 merges. You spend the session policing files, re-running checks and hand-merging.
@@ -109,8 +109,8 @@ curl -fsSL http://HOST:8787/lobby -o lobby && chmod +x lobby && \
   ./lobby work --lobby http://HOST:8787 --token=<TOKEN> --bot zoe-1
 ```
 
-The worker is one Hermes bot on its own machine. It claims the next task that fits, runs
-`hermes chat -q "<prompt>"` (or `hermes -p <profile> chat -q "<prompt>"` with `--profile`) in a
+The worker is one Lobotomy Labs bot on its own machine. It claims the next task that fits, runs
+`lobotomy chat -q "<prompt>"` (or `lobotomy -p <profile> chat -q "<prompt>"` with `--profile`) in a
 private git worktree, checks its own work, commits, and submits to the lobby's gate. A person can
 start more bots with `--bot zoe-2`, or add tasks, brief, ideas and notes from the page. Nothing
 reaches `main` unless the gate's checks exit 0 on its own branch: the task's `accept` command
@@ -132,7 +132,7 @@ the client and the worker: no Python runtime, no database server. New here? Star
 - **Zero-credential joins** — member token only: `/lobby` serves the host binary and `/repo.bundle` serves `main` for workers without push access.
 - **One live board** — SSE with polling fallback: brief, Open / In progress / Blocked / Merged, invite codes, ideas, room notes, activity.
 - **Planner, master brain, auto mode** — optional and validated through the same task rules; auto `done` is evidence-gated.
-- **Group ask, cheaply and until done** — `lobby group ask` scores Hermes profiles without an LLM, skips irrelevant ones, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, and writes a receipt. `--until-done`/`--done` loops rounds: the chair returns `VERDICT/GAPS/NEXT`, only the named gap profiles run next at escalated effort with a capped digest (never full transcripts), and the loop stops on DONE or explicit round/token/time caps. `--fast` caps at 3 profiles/medium effort/1 round; `--json` carries per-round ms + estimated tokens + stop reason + savings.
+- **Group ask, cheaply and until done** — `lobby group ask` scores Lobotomy Labs profiles without an LLM, skips irrelevant ones, runs the relevant ones in parallel at effort scaled by active users, routes `ASK` peer questions, chairs synthesis with `default`, and writes a receipt. `--until-done`/`--done` loops rounds: the chair returns `VERDICT/GAPS/NEXT`, only the named gap profiles run next at escalated effort with a capped digest (never full transcripts), and the loop stops on DONE or explicit round/token/time caps. `--fast` caps at 3 profiles/medium effort/1 round; `--json` carries per-round ms + estimated tokens + stop reason + savings.
 
 ## Get the whole stack
 
@@ -141,39 +141,39 @@ same profiles, keys and receipts.
 
 | Repo | Why it matters |
 |---|---|
-| **[hermes-powerkit](https://github.com/Lobotomy-Labs/hermes-powerkit)** | Setup and orchestration: `setup` writes the merged SOUL and working rules, consolidates skills, builds focused profiles (`new-profile`, `build-agents`), flips the token ON/OFF switch, runs the hub on **:8788** and the egui app. |
-| **[littlebit-hermes-rs](https://github.com/Lobotomy-Labs/littlebit-hermes-rs)** | Per-profile tiny local models: builds and verifies a pack from each Powerkit profile, compounds packs, distills a dataset and serves tiny models multi-seat (`littlebit multi`). |
+| **[lobotomy-powerkit](https://github.com/Lobotomy-Labs/lobotomy-powerkit)** | Setup and orchestration: `setup` writes the merged SOUL and working rules, consolidates skills, builds focused profiles (`new-profile`, `build-agents`), flips the token ON/OFF switch, runs the hub on **:8788** and the egui app. |
+| **[littlebit-lobotomy-rs](https://github.com/Lobotomy-Labs/littlebit-lobotomy-rs)** | Per-profile tiny local models: builds and verifies a pack from each Powerkit profile, compounds packs, distills a dataset and serves tiny models multi-seat (`littlebit multi`). |
 | **[lobby-multiplayer-rs](https://github.com/Lobotomy-Labs/lobby-multiplayer-rs)** | Multi-agent build board: atomic claims, fenced worktrees, one gate to `main`, and `lobby group ask` with auto effort, peer asks and a chaired synthesis. |
-| **[free-council-rs](https://github.com/Lobotomy-Labs/free-council-rs)** | Tracks free LLM providers and models daily, serves a phone page that pastes keys into `~/.hermes/.env`, pins seats as Hermes profiles and runs parallel councils across free seats. |
+| **[free-council-rs](https://github.com/Lobotomy-Labs/free-council-rs)** | Tracks free LLM providers and models daily, serves a phone page that pastes keys into `~/.lobotomy/.env`, pins seats as Lobotomy Labs profiles and runs parallel councils across free seats. |
 
 Add-ons:
 
 | Repo | Why it matters |
 |---|---|
-| **[lobby-hub-rs](https://github.com/Lobotomy-Labs/lobby-hub-rs)** | In-app group hub on **:8790**: Lobby Group page plus Hermes Desktop and dashboard plugins that call `lobby group ask`. |
-| [hermes-tui-rs](https://github.com/Lobotomy-Labs/hermes-tui-rs) | Terminal front-end for the Lobotomy stack — clean-room Rust ratatui TUI: streaming Hermes chat, tool cards, @file mentions, stack panel. |
+| **[lobby-hub-rs](https://github.com/Lobotomy-Labs/lobby-hub-rs)** | In-app group hub on **:8790**: Lobby Group page plus Lobotomy Labs Desktop and dashboard plugins that call `lobby group ask`. |
+| [lobotomy-tui-rs](https://github.com/Lobotomy-Labs/lobotomy-tui-rs) | Terminal front-end for the Lobotomy stack — clean-room Rust ratatui TUI: streaming Lobotomy Labs chat, tool cards, @file mentions, stack panel. |
 | [researcher-loop-rs](https://github.com/Lobotomy-Labs/researcher-loop-rs) | Free research cron (BluePages skills, arXiv, OpenAlex, Crossref, PubMed, HF, GitHub, Wikipedia) feeding LittleBit datasets. |
 
 One command installs the three core tools that ship together (powerkit, lobby, littlebit):
 
 ```sh
-git clone https://github.com/Lobotomy-Labs/hermes-powerkit ~/projects/hermes-powerkit
-cd ~/projects/hermes-powerkit
+git clone https://github.com/Lobotomy-Labs/lobotomy-powerkit ~/projects/lobotomy-powerkit
+cd ~/projects/lobotomy-powerkit
 ./install-stack.sh          # builds powerkit, then setup builds lobby + littlebit and wires skills
-hermes-powerkit setup       # SOUL, rules, skills, config, plugins, LSP — asks where files go
+lobotomy-powerkit setup       # SOUL, rules, skills, config, plugins, LSP — asks where files go
 ```
 
-Or install each repo by hand, then wire them with `hermes-powerkit setup`:
+Or install each repo by hand, then wire them with `lobotomy-powerkit setup`:
 
 ```sh
-# 1. hermes-powerkit — setup, orchestration, hub :8788, egui app, token switch
-git clone https://github.com/Lobotomy-Labs/hermes-powerkit ~/projects/hermes-powerkit
-cd ~/projects/hermes-powerkit && cargo build --release
-install -m755 target/release/hermes-powerkit ~/.local/bin/hermes-powerkit
+# 1. lobotomy-powerkit — setup, orchestration, hub :8788, egui app, token switch
+git clone https://github.com/Lobotomy-Labs/lobotomy-powerkit ~/projects/lobotomy-powerkit
+cd ~/projects/lobotomy-powerkit && cargo build --release
+install -m755 target/release/lobotomy-powerkit ~/.local/bin/lobotomy-powerkit
 
-# 2. littlebit-hermes-rs — packs, distillation, multi-seat tiny models
-git clone https://github.com/Lobotomy-Labs/littlebit-hermes-rs ~/projects/littlebit-hermes-rs
-cd ~/projects/littlebit-hermes-rs && ./install.sh
+# 2. littlebit-lobotomy-rs — packs, distillation, multi-seat tiny models
+git clone https://github.com/Lobotomy-Labs/littlebit-lobotomy-rs ~/projects/littlebit-lobotomy-rs
+cd ~/projects/littlebit-lobotomy-rs && ./install.sh
 
 # 3. lobby-multiplayer-rs — multi-agent board + lobby group ask
 git clone https://github.com/Lobotomy-Labs/lobby-multiplayer-rs ~/projects/lobby-multiplayer-rs
@@ -187,7 +187,7 @@ cd ~/projects/free-council-rs && ./install.sh
 git clone https://github.com/Lobotomy-Labs/lobby-hub-rs ~/projects/lobby-hub-rs
 cd ~/projects/lobby-hub-rs && ./install.sh
 
-hermes-powerkit setup       # wire Hermes: SOUL, rules, skills, profiles, config
+lobotomy-powerkit setup       # wire Lobotomy Labs: SOUL, rules, skills, profiles, config
 ```
 
 Checks: `littlebit --root ~/.local/share/littlebit packs verify` and
@@ -245,11 +245,11 @@ With a Powerkit profile on the worker:
   immediately: a disabled planner/brain does no work and emits no error events, auto off stops
   auto rounds and switching it back on resumes them.
 - **Ask the whole group, cheaply and until done.** `lobby group ask --question "..." [--users N]`
-  scans `~/.hermes/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call),
+  scans `~/.lobotomy/profiles/*/SOUL.md` and each profile's `SKILL.md` files (no model call),
   scores profiles by keyword overlap with the question, skips profiles with no relevance, picks
   a count scaled by active users, assigns low/medium/high effort (concise gist at low/medium,
   full answer only at high), and runs the selected profiles in parallel through
-  `hermes -p NAME chat -q ... -Q` with a compact shared brief (goal, acceptance criteria,
+  `lobotomy -p NAME chat -q ... -Q` with a compact shared brief (goal, acceptance criteria,
   capped prior-findings digest, peer list — never full transcripts). An answer can end with
   `ASK <profile>: <question>` to route at most two peer hops to another profile at high effort.
   The `default` profile (master brain) chairs the synthesis unless `--no-chair` is given, and
@@ -268,7 +268,7 @@ With a Powerkit profile on the worker:
 ## See it
 
 **The whole loop, no model.** `sh examples/demo.sh` starts a throwaway origin, a live lobby, a
-member, one task and one worker (an `--exec` stand-in for Hermes), then merges task #1 into
+member, one task and one worker (an `--exec` stand-in for Lobotomy Labs), then merges task #1 into
 `main` through the gate. Measured at **5.32 s** wall on the development machine.
 
 ![Terminal output of examples/demo.sh](docs/img/demo.png)
@@ -360,12 +360,12 @@ integration suite has not been run on Windows.
 | Member in the page | open the URL, type a name | a browser | add tasks, brief, ideas and notes; create invite codes; requeue blocked tasks |
 | Member from the CLI | `lobby join --lobby URL --name NAME` | nothing | get a token and the worker command |
 | Worker bot | `./lobby work --lobby URL --token T --bot NAME [--profile NAME]` | a member token; git access or the lobby bundle | claim tasks, edit in a private worktree, check, commit, submit |
-| Hermes bot | the worker with its default `--hermes-bin hermes` | `hermes` on `PATH` | runs `hermes chat -q "<prompt>"` (or `hermes -p NAME chat -q ...` with `--profile`) in the worktree |
-| Stand-in / other agent | the worker with `--exec CMD` or `--hermes-bin BIN` | any command | the same loop, no model call |
-| Planner | `lobby plan --lobby URL --token T [--profile NAME]` | host agent (`--planner-bin`, default `hermes`) | split the goal into 3–12 validated tasks |
+| Lobotomy Labs bot | the worker with its default `--lobotomy-bin lobotomy` | `lobotomy` on `PATH` | runs `lobotomy chat -q "<prompt>"` (or `lobotomy -p NAME chat -q ...` with `--profile`) in the worktree |
+| Stand-in / other agent | the worker with `--exec CMD` or `--lobotomy-bin BIN` | any command | the same loop, no model call |
+| Planner | `lobby plan --lobby URL --token T [--profile NAME]` | host agent (`--planner-bin`, default `lobotomy`) | split the goal into 3–12 validated tasks |
 | Master brain | ON by default (`--no-brain` disables at start; `lobby toggle brain on\|off` at runtime); `lobby brain --lobby URL --token T [--profile NAME]` for one pass | host agent (`--brain-bin`) | judge ideas, add tasks, wire newly merged work |
 | Auto mode | ON by default (`--no-auto` disables at start; `lobby toggle auto on\|off` at runtime); `done` needs `--verify` | `--verify` | propose the next tasks when the board is dry; evidence-gated `done` |
-| Group ask | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c]` | Hermes profiles under `~/.hermes/profiles` and `hermes` on `PATH` | index profiles without an LLM, call the relevant ones in parallel at scaled effort, route `ASK` peer questions, chair synthesis with `default`, write a receipt |
+| Group ask | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c]` | Lobotomy Labs profiles under `~/.lobotomy/profiles` and `lobotomy` on `PATH` | index profiles without an LLM, call the relevant ones in parallel at scaled effort, route `ASK` peer questions, chair synthesis with `default`, write a receipt |
 
 Under `--host-writes-only`, brief, invite, plan, brain and auto-resume need the host code from
 `<state>/host.token`; member tokens can still claim, work, add tasks, note and send ideas.
@@ -396,7 +396,7 @@ go to `$LOBBY_HOME/work/<slug>` unless `--dir` is given. `LOBBY_PROFILE` is the 
 | talk in the room | `lobby say --lobby URL --token T [--bot NAME] --text "..."` / `lobby room --lobby URL` |
 | see the board | `lobby status --lobby URL` |
 | put a blocked task back | `lobby requeue --lobby URL --token T --task N` |
-| ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--until-done] [--done CRITERIA] [--max-rounds 4] [--budget-tokens N] [--digest-chars 1200] [--fast] [--max-seconds 600] [--json] [--dry-run] [--no-chair] [--hermes PATH] [--timeout SECS]` |
+| ask the group of profiles | `lobby group ask --question "..." [--users N] [--profiles all\|a,b,c] [--max-profiles N] [--effort auto\|low\|medium\|high] [--until-done] [--done CRITERIA] [--max-rounds 4] [--budget-tokens N] [--digest-chars 1200] [--fast] [--max-seconds 600] [--json] [--dry-run] [--no-chair] [--lobotomy PATH] [--timeout SECS]` |
 | see the shared repo's git state | `lobby git status --repo DIR [--json]` — branch, tracking, ahead/behind, changed and conflicting paths, in-progress operation |
 | local-first pull of the shared branch | `lobby git sync --repo DIR [--remote origin] [--branch B] [--json]` — keeps local edits, syncs upstream changes, names conflicts |
 
@@ -412,7 +412,7 @@ Everything below was run on the development machine (Linux x86_64, Rust stable 1
 | What | Measured |
 |---|---|
 | `cargo test --workspace --locked` | **73 passed, 0 failed**: 30 integration scenarios against the real binary (22 lobby incl. 4 git-awareness, 8 group; 12.4 s), 34 unit tests, 6 golden-vector parity tests, 3 Rattle core tests |
-| Fake-hermes group benchmark | 1 round: **540 ms**, **628 est tokens**; until-done (2 rounds, round 2 gaps only): **809 ms**, **1430 est tokens** |
+| Fake-lobotomy group benchmark | 1 round: **540 ms**, **628 est tokens**; until-done (2 rounds, round 2 gaps only): **809 ms**, **1430 est tokens** |
 | Golden vectors (`golden/tasks_vectors.json`) | **927 cases** from `lobby.py` @ `7189fbc`: 38 `norm_touch`, 841 `touches_overlap` pairs, 22 `is_junk`, 9 `touches_cover`, 9 `task_conflicts`, 8 `touch_base` |
 | Rattle vectors (`rattle/vectors/`) | **187 rows**: 162 `TOUCH1` task rules + 25 `GIT1` git-awareness (8 `syncplan`, 17 `pushkind`), plus a 1200-case differential sweep |
 | End-to-end demo, no model (`examples/demo.sh`) | task #1 merged into `main` in **5.31 s** wall |
@@ -426,12 +426,12 @@ What the numbers mean:
   requeue, fencing across lease expiry, deps validation, host-writes-only and verify-only roles,
   plan through the validator, brain verdicts and auto `done`/resume, bundle fallback and patch
   submit, HTTP parity edges, worker `--profile`/`LOBBY_PROFILE` routing, and planner/brain
-  profile routing through a fake `hermes`. The 4 git scenarios cover `lobby git status|sync` on a
+  profile routing through a fake `lobotomy`. The 4 git scenarios cover `lobby git status|sync` on a
   real bare origin (local-first stash, conflict markers, stash retention, rebase, untracked
   conflict), `/api/git` auth + live dirty state, the page git chip, and the gate bouncing a task
   whose `origin/main` moved under it, resetting to `origin/main`, then merging the requeued retry.
   The 8 group scenarios run `lobby group ask` against a
-  throwaway `~/.hermes` and a fake `hermes` script: relevance selection, parallel calls, ASK
+  throwaway `~/.lobotomy` and a fake `lobotomy` script: relevance selection, parallel calls, ASK
   routing and hop cap, unknown/repeated target errors, chair/`--no-chair`, receipts and
   `--dry-run` making no calls, the until-done verdict/gaps/NEXT loop with a round-2 peer ASK,
   max_rounds/budget/timeout stop reasons, `--fast`, and the 1-round vs until-done benchmark.
@@ -484,7 +484,7 @@ No Windows prebuilt binary; no TLS (use Tailscale or a tunnel); no per-member to
 in the page; no JSON output except `lobby group ask --json` and `lobby git status|sync --json`;
 no per-user permissions beyond host
 versus member; the planner, brain and worker are tested with `--planner-cmd`, `--brain-cmd`,
-`--exec` and fake `hermes` stand-ins, not a live model (including `--profile` routing and
+`--exec` and fake `lobotomy` stand-ins, not a live model (including `--profile` routing and
 `lobby group ask`); auto mode refuses `done` without `--verify`; the integration suite has not
 been run on Windows, and macOS is build-from-source only.
 
@@ -496,10 +496,10 @@ been run on Windows, and macOS is build-from-source only.
 - **`git`** on every machine that hosts or works; the host checkout needs a pushable `origin`
   (bare local path, GitHub SSH/HTTPS, anything git speaks).
 - **Rust stable** with `clippy` and `rustfmt` for source builds.
-- Optional: **`hermes`** on the host for the planner and the master brain, and on worker machines
-  for the default executor; any command works with `--exec` / `--hermes-bin`. `lobby group ask`
-  reads Hermes profiles from `~/.hermes/profiles` (and the default profile at `~/.hermes`) and
-  calls `--hermes` (default `hermes`).
+- Optional: **`lobotomy`** on the host for the planner and the master brain, and on worker machines
+  for the default executor; any command works with `--exec` / `--lobotomy-bin`. `lobby group ask`
+  reads Lobotomy Labs profiles from `~/.lobotomy/profiles` (and the default profile at `~/.lobotomy`) and
+  calls `--lobotomy` (default `lobotomy`).
 - A port (default `8787`) reachable by the people and bots you invite.
 
 ## Scope gate: rules, claims and explain flow
@@ -539,7 +539,7 @@ RATTLE_HOME=~/.local/share/rattle-toolchain/rattle-main/rattle bash rattle/check
 in `lobby-core` including the `gitstate` parser/planner and the `TOUCH1`/`GIT1` wire), 3 Rattle
 core (187 pinned vectors — 162 task rules + 25 git awareness — and a 1200-case differential
 against the twin and Rattle binaries), 30 integration scenarios that drive the real binary (22
-lobby scenarios including 4 git-awareness, 8 for `lobby group ask` against a fake `hermes`). The
+lobby scenarios including 4 git-awareness, 8 for `lobby group ask` against a fake `lobotomy`). The
 Rattle core is in [rattle/README.md](rattle/README.md).
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same gates plus shell syntax
 checks and the demo; a `deny` job runs `cargo deny check` on [`deny.toml`](deny.toml);
@@ -575,7 +575,7 @@ Thank you to everyone whose work this part stands on.
 **Upstream and inspiration**
 
 - **Rust, Cargo, clippy and rustfmt** — the Rust Project Developers and contributors (rust-lang.org); everything here is Rust.
-- [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) — the Hermes Agent gateway, CLI, protocol and docs this part plugs into; thank you to Nous Research and every Hermes contributor.
+- [NousResearch/lobotomy-agent](https://github.com/NousResearch/lobotomy-agent) — the Lobotomy Labs Agent gateway, CLI, protocol and docs this part plugs into; thank you to Nous Research and every Lobotomy Labs contributor.
 - [noname-tools/noname](https://github.com/noname-tools/noname) — the Lobotomy stack's README presentation is inspired by it; not affiliated, and no code was copied.
 - [Lobotomy-Labs/lobotomy-stack](https://github.com/Lobotomy-Labs/lobotomy-stack) — the umbrella manifest, install order and stack contract this part lives in; thank you, Hunter.
 
@@ -590,7 +590,7 @@ Thank you to everyone whose work this part stands on.
 | [tiny_http](https://github.com/tiny-http/tiny-http) | 0.12 | small embedded HTTP server | the tiny-http contributors |
 | [ureq](https://github.com/algesten/ureq) | 2.12 | blocking HTTP client | Martin Algesten and contributors |
 
-**AI-assisted:** Anthropic Claude via the Claude Code CLI (`claude -p`), OpenAI Codex CLI (`codex exec`), and DeepSeek (`deepseek/deepseek-v4.1-flash-1214` via OpenRouter) for delegated parts — run under the Hermes Agent profile and Hermes Powerkit tooling. Thank you to Anthropic, OpenAI, DeepSeek and Nous Research.
+**AI-assisted:** Anthropic Claude via the Claude Code CLI (`claude -p`), OpenAI Codex CLI (`codex exec`), and DeepSeek (`deepseek/deepseek-v4.1-flash-1214` via OpenRouter) for delegated parts — run under the Lobotomy Labs Agent profile and Lobotomy Labs Powerkit tooling. Thank you to Anthropic, OpenAI, DeepSeek and Nous Research.
 
 People and roles: [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
