@@ -1,0 +1,158 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.59s
+     Running unittests src/lib.rs (target/debug/build/lobby-brain/69174ecc0441e64c/out/lobby_brain-69174ecc0441e64c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/lobby-cli/772b61bf8e69a33d/out/lobby-772b61bf8e69a33d)
+
+running 14 tests
+test group::tests::ask_line_is_parsed_from_the_final_line ... ok
+test group::tests::chair_verdict_gaps_and_next_are_parsed ... ok
+test group::tests::parse_verdict_survives_multibyte_lines_shorter_than_prefix_bytes ... ok
+test group::tests::brief_is_capped_and_carries_goal_criteria_peers_digest ... ok
+test group::tests::soul_role_and_skill_frontmatter_are_parsed ... ok
+test group::tests::tokenizer_folds_plurals_and_drops_stopwords ... ok
+test tests::invite_links_parse_url_token_and_code ... ok
+test group::tests::fast_mode_caps_k_and_effort_and_skips_irrelevant_profiles ... ok
+test group::tests::relevance_weights_role_and_skill_names_and_counts_once ... ok
+test group::tests::discovery_reads_roles_skills_and_skips_hidden_and_deep_folders ... ok
+test group::tests::receipts_never_overwrite_and_json_has_contract_fields ... ok
+test group::tests::effort_scaling_from_active_users ... ok
+test tests::git_cli_parses_status_and_sync ... ok
+test tests::toggle_cli_parses_and_maps_names ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/group_it.rs (target/debug/build/lobby-cli/7c14c187f3f24b9c/out/group_it-7c14c187f3f24b9c)
+
+running 8 tests
+test dry_run_makes_no_calls_and_no_chair_skips_default ... ok
+test group_ask_selects_parallel_profiles_routes_ask_and_writes_receipt ... ok
+test fast_mode_and_overall_time_cap_are_enforced ... ok
+test peer_asks_cap_at_two_hops_and_two_asks_per_answer ... ok
+test unknown_and_repeated_peer_targets_are_recorded_errors_not_crashes ... ok
+test until_done_loops_with_verdict_gaps_next_digest_and_round_two_peer_ask ... ok
+test until_done_stops_on_max_rounds_and_budget_caps ... ok
+test benchmark_fake_hermes_single_round_vs_until_done ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests/lobby_it.rs (target/debug/build/lobby-cli/cce9325ec4ffe71d/out/lobby_it-cce9325ec4ffe71d)
+
+running 22 tests
+test page_and_status_expose_the_toggles ... ok
+test join_accepts_invite_link_and_prints_worker_command ... ok
+test git_api_live_awareness_and_page ... ok
+test git_status_and_local_first_sync_cli ... ok
+test http_parity_edges_brief_claim_strings_sse_and_room_zero ... ok
+test git_sync_rebases_clean_and_reports_untracked_conflict ... ok
+test plan_goes_through_the_same_validator ... ok
+test scope_gate_blocks_unrelated_tasks_and_explain_reopens ... ok
+test planner_toggle_gates_plan_endpoint_and_cli_only_toggles_host ... ok
+test no_flags_start_disabled_and_persist_across_restart ... ok
+test brain_and_planner_profiles_reach_hermes ... ok
+test brain_verdicts_and_auto_mode_done_gate_resume ... ok
+test deps_validated_on_create_and_block_claims ... ok
+test toggles_default_on_auth_and_brain_disable_resume ... ok
+test fencing_claim_seq_and_lease_reap ... ok
+test touches_bounce_block_requeue_and_gate_side_patch_enforcement ... ok
+test auto_toggle_stops_and_resumes_auto_rounds ... ok
+test drain_happy_path_join_task_worker_merge ... ok
+test bundle_fallback_and_patch_submit ... ok
+test roles_host_writes_only_and_gate_verify_only ... ok
+test worker_profile_flag_and_env_fall_back_to_hermes ... ok
+test gate_reports_conflict_when_origin_moves_and_retries_clean ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.58s
+
+     Running unittests src/lib.rs (target/debug/build/lobby-core/8bc815ab3bbe24ee/out/lobby_core-8bc815ab3bbe24ee)
+
+running 20 tests
+test config::tests::defaults_enable_planner_brain_and_auto ... ok
+test gitstate::tests::detached_and_unborn_heads_parse ... ok
+test gitstate::tests::conflict_lines_extract_paths ... ok
+test gitstate::tests::parses_porcelain_v2_branch_dirty_and_conflicts ... ok
+test gitstate::tests::plan_sync_actions ... ok
+test gitstate::tests::push_classification ... ok
+test gitstate::tests::sync_plan_is_local_first ... ok
+test policy::tests::git_wire_answers_match_gitstate ... ok
+test profile::tests::hermes_args_puts_profile_before_the_subcommand ... ok
+test profile::tests::profile_names_are_safe_slugs ... ok
+test profile::tests::resolves_cli_before_env ... ok
+test policy::tests::wire_answers_match_tasks ... ok
+test scope::tests::explicit_rules_pass_through ... ok
+test scope::tests::brief_body_compiles_rules ... ok
+test tasks::tests::junk_is_not_a_source_change ... ok
+test scope::tests::prompt_block_lists_rules ... ok
+test tasks::tests::norm_touch_collapses_dot_segments ... ok
+test tasks::tests::overlap_is_conservative ... ok
+test policy::tests::framing_errors ... ok
+test scope::tests::scope_gate_flow ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/rattle_differential.rs (target/debug/build/lobby-core/754ed97b289a4f7d/out/rattle_differential-754ed97b289a4f7d)
+
+running 1 test
+test randomized_sweep_agrees ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests/rattle_vectors.rs (target/debug/build/lobby-core/fe7e9623c7b086c0/out/rattle_vectors-fe7e9623c7b086c0)
+
+running 2 tests
+test oversize_and_non_ascii_are_rejected ... ok
+test golden_vectors_match_twin_and_rattle ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/tasks_golden.rs (target/debug/build/lobby-core/55d7a868f293cd66/out/tasks_golden-55d7a868f293cd66)
+
+running 6 tests
+test is_junk_matches_python ... ok
+test task_conflicts_matches_python ... ok
+test norm_touch_matches_python ... ok
+test touch_base_matches_python ... ok
+test touches_cover_matches_python ... ok
+test touches_overlap_matches_python ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/lobby-gate/1adfb33b4ec1d508/out/lobby_gate-1adfb33b4ec1d508)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lobby-http/e57967d9195305e9/out/lobby_http-e57967d9195305e9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lobby_brain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lobby_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lobby_gate
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lobby_http
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
