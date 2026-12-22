@@ -125,7 +125,6 @@ fn touches_bounce_block_requeue_and_gate_side_patch_enforcement() {
     assert!(!checkout.join("c.txt").exists());
 }
 
-#[cfg(unix)]
 fn git_ok(dir: &std::path::Path, args: &[&str]) {
     let out = git(dir, args);
     assert!(
@@ -1458,6 +1457,7 @@ fn git_api_live_awareness_and_page() {
     assert!(log.contains("[lobby] git: main @"), "{log}");
 }
 
+#[cfg(unix)] // drives a `sh` script through --exec
 #[test]
 fn gate_reports_conflict_when_origin_moves_and_retries_clean() {
     let t = TempDir::new("gate-move");
